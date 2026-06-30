@@ -1,0 +1,26 @@
+<?php
+
+namespace App\Http\Requests\Coffeeshop;
+
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+
+class StoreJadwalSiswaRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    public function rules(): array
+    {
+        return [
+            'id_role_coffeeshop' => ['required', 'integer', 'exists:role_coffeeshop,ID_ROLE_COFFEESHOP', Rule::in([1, 2, 3, 4])],
+            'id_siswa_tetap' => ['required', 'integer', 'exists:mst_siswa,ID_SISWA_TETAP'],
+            'id_nilai_kinerja' => ['nullable', 'integer', 'exists:nilai_kinerja_coffeeshop,ID_NILAI_KINERJA'],
+            'tanggal_jadwal_coffeeshop' => ['required', 'date'],
+            'status_presensi' => ['nullable', 'string', 'max:100'],
+            'nip_validator_presensi' => ['nullable', 'string', 'exists:mst_karyawan,NIP_KARYAWAN'],
+        ];
+    }
+}

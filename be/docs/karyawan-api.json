@@ -1,0 +1,171 @@
+{
+    "openapi": "3.1.0",
+    "info": {
+        "title": "SIM SDM API",
+        "description": "API untuk manajemen karyawan",
+        "version": "1.0.0"
+    },
+    "servers": [
+        {
+            "url": "http://localhost:8000"
+        }
+    ],
+    "paths": {
+        "/api/karyawan/create": {
+            "post": {
+                "summary": "Create Karyawan",
+                "description": "Endpoint untuk menambahkan data karyawan baru",
+                "tags": ["Karyawan"],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "type": "object",
+                                "required": [
+                                    "nip_karyawan",
+                                    "nama_karyawan",
+                                    "tgl_masuk",
+                                    "status_kepegawaian",
+                                    "nik_karyawan",
+                                    "tempat_lahir_karyawan",
+                                    "gender_karyawan",
+                                    "tgl_lahir_karyawan",
+                                    "alamat_karyawan",
+                                    "no_hp_karyawan",
+                                    "email_karyawan",
+                                    "password_karyawan"
+                                ],
+                                "properties": {
+                                    "nip_karyawan": {
+                                        "type": "string",
+                                        "maxLength": 20,
+                                        "example": "12345678901234567890"
+                                    },
+                                    "nama_karyawan": {
+                                        "type": "string",
+                                        "maxLength": 50,
+                                        "example": "Budi"
+                                    },
+                                    "nama_lengkap_gelar": {
+                                        "type": "string",
+                                        "maxLength": 50,
+                                        "example": "Budi, S.Kom"
+                                    },
+                                    "golongan_karyawan": {
+                                        "type": "string",
+                                        "maxLength": 25,
+                                        "example": "IIIA"
+                                    },
+                                    "jabatan_fungsional": {
+                                        "type": "string",
+                                        "maxLength": 25,
+                                        "example": "Staff"
+                                    },
+                                    "tgl_masuk": {
+                                        "type": "string",
+                                        "format": "date",
+                                        "example": "2020-01-01"
+                                    },
+                                    "status_kepegawaian": {
+                                        "type": "string",
+                                        "example": "Tetap"
+                                    },
+                                    "nik_karyawan": {
+                                        "type": "string",
+                                        "example": "1234567890123456"
+                                    },
+                                    "tempat_lahir_karyawan": {
+                                        "type": "string",
+                                        "example": "Jakarta"
+                                    },
+                                    "gender_karyawan": {
+                                        "type": "string",
+                                        "enum": ["L", "P"],
+                                        "example": "L"
+                                    },
+                                    "tgl_lahir_karyawan": {
+                                        "type": "string",
+                                        "format": "date",
+                                        "example": "1990-01-01"
+                                    },
+                                    "alamat_karyawan": {
+                                        "type": "string",
+                                        "example": "Jl. Testing"
+                                    },
+                                    "no_hp_karyawan": {
+                                        "type": "string",
+                                        "example": "081234567890"
+                                    },
+                                    "email_karyawan": {
+                                        "type": "string",
+                                        "format": "email",
+                                        "example": "budi@example.com"
+                                    },
+                                    "password_karyawan": {
+                                        "type": "string",
+                                        "format": "password",
+                                        "example": "password"
+                                    },
+                                    "pendidikan_terakhir_karyawan": {
+                                        "type": "string",
+                                        "example": "S1"
+                                    },
+                                    "prodi_karyawan": {
+                                        "type": "string",
+                                        "example": "Informatika"
+                                    },
+                                    "sertifikat_pendidik": {
+                                        "type": "string",
+                                        "enum": ["Ya", "Tidak"],
+                                        "example": "Ya"
+                                    },
+                                    "foto_karyawan": {
+                                        "type": "string",
+                                        "format": "binary",
+                                        "description": "File foto karyawan (jpg/png)"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "Data karyawan berhasil disimpan",
+                        "content": {
+                            "application/json": {
+                                "example": {
+                                    "status": true,
+                                    "message": "Data karyawan berhasil disimpan",
+                                    "data": {
+                                        "nip_karyawan": "12345678901234567890",
+                                        "nama_karyawan": "Budi",
+                                        "email_karyawan": "budi@example.com",
+                                        "link_foto_karyawan": "karyawan/abc123.jpg",
+                                        "created_at": "2026-03-19T10:00:00Z",
+                                        "updated_at": "2026-03-19T10:00:00Z"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation error",
+                        "content": {
+                            "application/json": {
+                                "example": {
+                                    "status": false,
+                                    "message": "Validasi gagal",
+                                    "errors": {
+                                        "nip_karyawan": ["NIP wajib diisi."]
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

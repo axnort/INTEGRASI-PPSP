@@ -1,0 +1,61 @@
+.jm-daypicker,
+.jm-daypicker .rdp-months,
+.jm-daypicker .rdp-month,
+.jm-daypicker .rdp-caption,
+.jm-daypicker .rdp-nav,
+.jm-daypicker .rdp-weekdays,
+.jm-daypicker .rdp-weekday,
+.jm-daypicker .rdp-table,
+.jm-daypicker .rdp-tbody,
+.jm-daypicker .rdp-tfoot,
+.jm-daypicker .rdp-day {
+  background-color: #ffffff;
+}
+
+.jm-daypicker {
+  color: var(--color-text-high-emphasis);
+}
+
+.jm-daypicker .rdp-range_start,
+.jm-daypicker .rdp-range_middle,
+.jm-daypicker .rdp-range_end,
+.jm-daypicker .jm-active-day {
+  color: var(--color-text-high-emphasis);
+}
+
+.jm-daypicker .rdp-range_start,
+.jm-daypicker .rdp-range_middle,
+.jm-daypicker .rdp-range_end {
+  background-color: rgba(35, 83, 153, 0.22);
+}
+
+.jm-daypicker .rdp-range_start .rdp-day_button,
+.jm-daypicker .rdp-range_middle .rdp-day_button,
+.jm-daypicker .rdp-range_end .rdp-day_button {
+  background: transparent;
+  color: var(--color-text-high-emphasis);
+}
+
+.jm-daypicker .jm-active-day .rdp-day_button,
+.jm-daypicker .jm-active-day.rdp-range_start .rdp-day_button,
+.jm-daypicker .jm-active-day.rdp-range_middle .rdp-day_button,
+.jm-daypicker .jm-active-day.rdp-range_end .rdp-day_button {
+  background-color: #235399;
+  color: #ffffff;
+  font-weight: 700;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.jm-daypicker .jm-active-day .rdp-day_button:focus,
+.jm-daypicker .jm-active-day .rdp-day_button:focus-visible,
+.jm-daypicker .jm-active-day.rdp-range_start .rdp-day_button:focus,
+.jm-daypicker .jm-active-day.rdp-range_start .rdp-day_button:focus-visible,
+.jm-daypicker .jm-active-day.rdp-range_middle .rdp-day_button:focus,
+.jm-daypicker .jm-active-day.rdp-range_middle .rdp-day_button:focus-visible,
+.jm-daypicker .jm-active-day.rdp-range_end .rdp-day_button:focus,
+.jm-daypicker .jm-active-day.rdp-range_end .rdp-day_button:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}

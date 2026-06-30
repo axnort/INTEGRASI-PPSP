@@ -1,0 +1,94 @@
+{
+    "openapi": "3.1.0",
+    "info": {
+        "title": "API Otentikasi SIM SDM",
+        "description": "API Otentikasi SIM SDM",
+        "version": "1.0.0"
+    },
+    "servers": [
+        {
+            "url": "http://localhost:8000"
+        }
+    ],
+    "paths": {
+        "/api/login": {
+            "post": {
+                "summary": "Login",
+                "description": "Endpoint untuk login pengguna (karyawan)",
+                "tags": ["Otentikasi"],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "required": ["nip_karyawan", "password_karyawan"],
+                                "properties": {
+                                    "nip_karyawan": {
+                                        "type": "string",
+                                        "maxLength": 20,
+                                        "example": "123456"
+                                    },
+                                    "password_karyawan": {
+                                        "type": "string",
+                                        "maxLength": 255,
+                                        "example": "password123"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Login berhasil",
+                        "content": {
+                            "application/json": {
+                                "example": {
+                                    "status": true,
+                                    "message": "Login berhasil",
+                                    "data": {
+                                        "token": "1|abcdef123456...",
+                                        "access_log_id": 123,
+                                        "user": {
+                                            "nip_karyawan": "123456",
+                                            "nama_karyawan": "Budi",
+                                            "email_karyawan": "budi@example.com"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Login gagal",
+                        "content": {
+                            "application/json": {
+                                "example": {
+                                    "status": false,
+                                    "message": "Login gagal, pastikan data benar",
+                                    "errors": null
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation error",
+                        "content": {
+                            "application/json": {
+                                "example": {
+                                    "status": false,
+                                    "message": "Validasi gagal",
+                                    "errors": {
+                                        "nip_karyawan": ["NIP wajib diisi"],
+                                        "password_karyawan": ["Password wajib diisi"]
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

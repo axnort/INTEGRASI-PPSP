@@ -1,0 +1,331 @@
+.jadwal-view-shell {
+  overflow: hidden;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 18px;
+  background: var(--color-surface);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.04);
+}
+
+.jadwal-view-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 18px 14px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: linear-gradient(180deg, rgba(37, 83, 153, 0.04), rgba(37, 83, 153, 0));
+}
+
+.jadwal-view-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--color-text-high-emphasis);
+}
+
+.jadwal-view-subtitle {
+  margin-top: 2px;
+  font-size: 0.86rem;
+  color: var(--color-text-low-emphasis);
+}
+
+.jadwal-month-shell {
+  min-width: 1040px;
+}
+
+.jadwal-month-weekdays,
+.jadwal-month-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.jadwal-month-weekday {
+  padding: 10px 10px 9px;
+  border-right: 1px solid var(--color-border-subtle);
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: #fbfdff;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-brand-primary-600);
+}
+
+.jadwal-month-weekday:last-child {
+  border-right: 0;
+}
+
+.jadwal-month-cell {
+  position: relative;
+  min-height: 148px;
+  padding: 12px 12px 10px;
+  border-right: 1px solid var(--color-border-subtle);
+  border-bottom: 1px solid var(--color-border-subtle);
+  text-align: left;
+  background: #ffffff;
+  transition: background-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.jadwal-month-cell:nth-child(6n) {
+  border-right: 0;
+}
+
+.jadwal-month-cell:hover {
+  background: #f7fbff;
+}
+
+.jadwal-month-cell.is-outside {
+  background: rgba(248, 250, 252, 0.72);
+}
+
+.jadwal-month-cell.is-selected {
+  box-shadow: inset 0 0 0 2px rgba(37, 83, 153, 0.35);
+  background: #f8fbff;
+}
+
+.jadwal-month-cell.is-selected:hover {
+  background: #f3f8ff;
+}
+
+.jadwal-month-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.jadwal-month-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text-high-emphasis);
+  background: transparent;
+}
+
+.jadwal-month-number.is-today {
+  background: rgba(37, 83, 153, 0.14);
+  color: var(--color-brand-primary-600);
+}
+
+.jadwal-month-day-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-text-low-emphasis);
+  text-transform: uppercase;
+}
+
+.jadwal-month-event-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.jadwal-month-event {
+  border-radius: 12px;
+  border: 1px solid rgba(37, 83, 153, 0.12);
+  background: linear-gradient(180deg, rgba(37, 83, 153, 0.08), rgba(37, 83, 153, 0.04));
+  padding: 8px 10px;
+  box-shadow: 0 4px 10px rgba(37, 83, 153, 0.05);
+}
+
+.jadwal-month-event-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-brand-primary-700);
+  line-height: 1.25;
+}
+
+.jadwal-month-event-meta {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--color-text-low-emphasis);
+}
+
+.jadwal-month-more {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-brand-primary-600);
+}
+
+.jadwal-week-shell {
+  min-width: 1320px;
+}
+
+.jadwal-week-grid {
+  display: grid;
+  grid-template-columns: 120px repeat(6, minmax(0, 1fr));
+}
+
+.jadwal-week-header {
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.jadwal-week-headcell-sesi {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--color-text-low-emphasis);
+}
+
+.jadwal-week-headcell {
+  min-height: 72px;
+  padding: 12px 10px 10px;
+  border-right: 1px solid var(--color-border-subtle);
+  background: #fbfdff;
+}
+
+.jadwal-week-headcell:last-child {
+  border-right: 0;
+}
+
+.jadwal-week-headlabel {
+  display: block;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--color-brand-primary-600);
+  letter-spacing: 0.02em;
+}
+
+.jadwal-week-headdate {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--color-text-low-emphasis);
+}
+
+.jadwal-week-time {
+  position: relative;
+  min-height: 54px;
+  padding: 8px 10px;
+  border-right: 1px solid var(--color-border-subtle);
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: rgba(248, 250, 252, 0.72);
+}
+
+.jadwal-week-time:last-child {
+  border-right: 0;
+}
+
+.jadwal-week-time-col {
+  position: relative;
+  border-right: 1px solid var(--color-border-subtle);
+  background: #ffffff;
+}
+
+.jadwal-week-time-col::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: linear-gradient(
+    to bottom,
+    transparent calc(var(--jadwal-slot-height) - 1px),
+    rgba(15, 23, 42, 0.16) calc(var(--jadwal-slot-height) - 1px),
+    rgba(15, 23, 42, 0.16) var(--jadwal-slot-height)
+  );
+  background-size: 100% var(--jadwal-slot-height);
+  background-repeat: repeat-y;
+}
+
+.jadwal-week-time-label {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-brand-primary-600);
+}
+
+.jadwal-week-day {
+  position: relative;
+  min-height: 54px;
+  border-right: 1px solid var(--color-border-subtle);
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: #ffffff;
+}
+
+.jadwal-week-day::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: linear-gradient(
+    to bottom,
+    transparent calc(var(--jadwal-slot-height) - 1px),
+    rgba(15, 23, 42, 0.16) calc(var(--jadwal-slot-height) - 1px),
+    rgba(15, 23, 42, 0.16) var(--jadwal-slot-height)
+  );
+  background-size: 100% var(--jadwal-slot-height);
+  background-repeat: repeat-y;
+}
+
+.jadwal-week-day:last-child {
+  border-right: 0;
+}
+
+.jadwal-week-day.is-today {
+  background: #ffffff;
+}
+
+.jadwal-week-slot-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid rgba(15, 23, 42, 0.16);
+  z-index: 1;
+}
+
+.jadwal-week-event {
+  position: absolute;
+  cursor: pointer;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid rgba(37, 83, 153, 0.22);
+  background: linear-gradient(180deg, #ffffff, #f7fbff);
+  padding: 10px 10px 8px;
+  text-align: left;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06);
+  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+}
+
+.jadwal-week-event:hover {
+  border-color: rgba(37, 83, 153, 0.42);
+  box-shadow: 0 12px 24px rgba(37, 83, 153, 0.12);
+  transform: translateY(-1px);
+}
+
+.jadwal-week-event-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text-high-emphasis);
+  line-height: 1.25;
+}
+
+.jadwal-week-event-meta {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--color-text-low-emphasis);
+}
+
+.jadwal-week-event-foot {
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-brand-primary-600);
+}
+
+@media (max-width: 768px) {
+  .jadwal-view-header {
+    flex-direction: column;
+  }
+}

@@ -1,0 +1,248 @@
+import { useState, useEffect, useCallback } from "react";
+import ManageMstEvaluasiMandiri from "./ManageMstEvaluasiMandiri.jsx";
+import ActionMenu from "../../components/ActionMenu.jsx";
+import Pagination from "../../components/Pagination.jsx";
+import { useAlert } from "../../hooks/useAlert.js";
+
+const API_URL = import.meta.env.VITE_API_URL || import.meta.env.API_URL || "http://127.0.0.1:8000/api";
+
+function ListMstEvaluasiMandiri() {
+    const alert = useAlert();
+    const [itemList, setItemList] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [errorMsg, setErrorMsg] = useState("");
+    const [filter, setFilter] = useState("");
+    const [appliedFilter, setAppliedFilter] = useState("");
+    const [currentPage, setCurrentPage] = useState(1);
+    const [totalPages, setTotalPages] = useState(1);
+    const [totalItems, setTotalItems] = useState(0);
+    const [perPage, setPerPage] = useState(10);
+    const [showManageModal, setShowManageModal] = useState(false);
+    const [manageId, setManageId] = useState(null);
+
+    const openManageModal = (id = null) => {
+        setManageId(id);
+        setShowManageModal(true);
+    };
+
+    const closeManageModal = () => {
+        setShowManageModal(false);
+        setManageId(null);
+    };
+
+    const fetchItems = useCallback(async (page = 1, searchQuery = appliedFilter) => {
+        setLoading(true);
+        setErrorMsg("");
+        try {
+            const token = localStorage.getItem("token");
+            const url = new URL(`${API_URL}/mst-evaluasi-mandiri`);
+            url.searchParams.append("page", page);
+            url.searchParams.append("per_page", perPage);
+            if (searchQuery) {
+                url.searchParams.append("filter", searchQuery);
+            }
+
+            const response = await fetch(url, {
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    Accept: "application/json",
+                },
+            });
+            const data = await response.json();
+
+            if (!response.ok || !data.status) {
+                throw new Error(data.message || "Gagal mengambil data item evaluasi.");
+            }
+
+            const [listPayload, paginationData] = data.data;
+            const rawList = (listPayload && listPayload.data) ? listPayload.data : (listPayload || []);
+            setItemList(rawList);
+
+            if (paginationData) {
+                setCurrentPage(paginationData.current_page);
+                setTotalPages(paginationData.last_page);
+                setTotalItems(paginationData.total);
+            } else {
+                setTotalPages(1);
+                setTotalItems(rawList.length);
+            }
+        } catch (error) {
+            setErrorMsg(error.message);
+        } finally {
+            setLoading(false);
+        }
+    }, [appliedFilter, perPage]);
+
+    useEffect(() => {
+        fetchItems(currentPage, appliedFilter);
+    }, [currentPage, fetchItems, appliedFilter]);
+
+    const handleManageSuccess = () => {
+        closeManageModal();
+        fetchItems(currentPage, appliedFilter);
+    };
+
+    const handleSearch = (event) => {
+        event.preventDefault();
+        setAppliedFilter(filter.trim());
+        setCurrentPage(1);
+    };
+
+    const handleDelete = async (item) => {
+        const confirmed = await alert.confirm({
+            title: "Hapus Kompetensi",
+            message: `Apakah Anda yakin ingin menghapus kompetensi "${item.nama_kompetensi_evaluasi}"? Tindakan ini tidak dapat dibatalkan.`,
+            confirmText: "Ya, hapus",
+            confirmClassName: "btn-danger",
+        });
+        if (!confirmed) return;
+
+        try {
+            const token = localStorage.getItem("token");
+            const response = await fetch(`${API_URL}/mst-evaluasi-mandiri/${item.id_mst_evaluasi_mandiri}`, {
+                method: "DELETE",
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    Accept: "application/json",
+                },
+            });
+            const data = await response.json();
+
+            if (!response.ok || !data.status) {
+                throw new Error(data.message || "Gagal menghapus item evaluasi.");
+            }
+
+            fetchItems(currentPage, appliedFilter);
+            alert.success("Kompetensi berhasil dihapus.");
+        } catch (error) {
+            alert.error(error.message);
+        }
+    };
+
+    return (
+        <div style={{ padding: "0" }}>
+            {showManageModal && (
+                <div
+                    style={{ position: "fixed", inset: 0, backgroundColor: "rgba(15, 23, 42, 0.6)", backdropFilter: "blur(4px)", zIndex: 1000, display: "flex", justifyContent: "center", alignItems: "center", overflow: "auto", padding: "20px" }}
+                    onClick={closeManageModal}
+                >
+                    <div
+                        className="card"
+                        onClick={(event) => event.stopPropagation()}
+                        style={{ width: "720px", maxWidth: "95vw", maxHeight: "90vh", overflowY: "auto", margin: 0, padding: "40px", borderRadius: "12px", boxShadow: "0 20px 25px -5px rgba(0,0,0,0.1)" }}
+                    >
+                        <ManageMstEvaluasiMandiri
+                            idProp={manageId}
+                            onClose={closeManageModal}
+                            onSuccess={handleManageSuccess}
+                        />
+                    </div>
+                </div>
+            )}
+
+            <div className="adminlte-card card">
+                <div className="adminlte-card-header">
+                    <h3 className="adminlte-card-title">Kelola Item Evaluasi Mandiri</h3>
+                    <form className="adminlte-card-tools w-full sm:w-auto" onSubmit={handleSearch}>
+                        <div className="flex items-center gap-2 w-full sm:w-auto">
+                            <div className="relative w-full sm:w-64 md:w-80">
+                                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                                    <svg className="h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                                    </svg>
+                                </div>
+                                <input
+                                    type="search"
+                                    placeholder="Cari item kompetensi..."
+                                    className="block w-full pl-10 pr-3 py-2 border border-gray-200 rounded-lg leading-5 bg-gray-50 text-gray-900 placeholder-gray-500 focus:outline-none focus:bg-white focus:border-brand-primary-500 focus:ring-1 focus:ring-brand-primary-500 sm:text-sm transition-colors duration-200"
+                                    value={filter}
+                                    onChange={(event) => setFilter(event.target.value)}
+                                />
+                            </div>
+                            <button type="submit" className="px-4 py-2 text-sm font-semibold text-white bg-brand-primary-500 hover:bg-brand-primary-600 focus:outline-none transition-colors duration-200 flex-shrink-0" style={{ borderRadius: "8px", minHeight: "38px" }}>
+                                Cari
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <div className="adminlte-toolbar">
+                    <div className="adminlte-toolbar-actions">
+                        <button onClick={() => openManageModal()} className="btn btn-primary adminlte-btn">
+                            Tambah Kompetensi
+                        </button>
+                    </div>
+                    <div className="adminlte-toolbar-filters">
+                        <label className="adminlte-filter">
+                            <span>Page Size</span>
+                            <select className="form-select adminlte-select" value={perPage} onChange={(event) => { setPerPage(Number(event.target.value)); setCurrentPage(1); }}>
+                                <option value="5">5</option>
+                                <option value="10">10</option>
+                                <option value="25">25</option>
+                                <option value="50">50</option>
+                            </select>
+                        </label>
+                    </div>
+                </div>
+
+                <div className="adminlte-card-body">
+                    <div className="table-responsive">
+                        <table className="adminlte-table table-striped-even">
+                            <thead>
+                                <tr>
+                                    <th style={{ width: "72px", textAlign: "center", padding: "12px 8px" }}>#</th>
+                                    <th style={{ textAlign: "left", padding: "12px 8px" }}>Nama Kompetensi</th>
+                                    <th style={{ width: "140px", textAlign: "left", padding: "12px 8px" }}>Status</th>
+                                    <th style={{ width: "140px", textAlign: "right", padding: "12px 8px" }}>Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {loading ? (
+                                    Array.from({ length: Math.min(perPage, 10) }).map((_, index) => (
+                                        <tr key={`evaluasi-skeleton-${index}`}>
+                                            <td style={{ textAlign: "center", padding: "12px 8px" }}><span className="adminlte-skeleton" style={{ width: "24px" }} /></td>
+                                            <td style={{ padding: "12px 8px" }}><span className="adminlte-skeleton" style={{ width: "220px" }} /></td>
+                                            <td style={{ padding: "12px 8px" }}><span className="adminlte-skeleton" style={{ width: "80px" }} /></td>
+                                            <td style={{ textAlign: "right", padding: "12px 8px" }}><span className="adminlte-skeleton adminlte-skeleton-actions" /></td>
+                                        </tr>
+                                    ))
+                                ) : errorMsg ? (
+                                    <tr><td colSpan="4" className="adminlte-empty-state" style={{ color: "var(--error)" }}>{errorMsg}</td></tr>
+                                ) : itemList.length === 0 ? (
+                                    <tr><td colSpan="4" className="adminlte-empty-state">Belum ada item evaluasi mandiri terdaftar.</td></tr>
+                                ) : (
+                                    itemList.map((item, index) => (
+                                        <tr key={item.id_mst_evaluasi_mandiri}>
+                                            <td style={{ textAlign: "center", padding: "12px 8px" }}>{(currentPage - 1) * perPage + index + 1}</td>
+                                            <td style={{ padding: "12px 8px", fontWeight: 600 }}>{item.nama_kompetensi_evaluasi}</td>
+                                            <td style={{ padding: "12px 8px" }}>
+                                                <span className="adminlte-status-badge" style={{ backgroundColor: item.is_valid_eval ? "#D1FAE5" : "#FEE2E2", color: item.is_valid_eval ? "var(--success)" : "var(--error)" }}>
+                                                    {item.is_valid_eval ? "Aktif" : "Nonaktif"}
+                                                </span>
+                                            </td>
+                                            <td style={{ textAlign: "right", padding: "12px 8px" }}>
+                                                <ActionMenu actions={[
+                                                    { label: "Ubah", onClick: () => openManageModal(item.id_mst_evaluasi_mandiri), color: "var(--brand-secondary-500)" },
+                                                    { label: "Hapus", onClick: () => handleDelete(item), color: "var(--error)" },
+                                                ]} />
+                                            </td>
+                                        </tr>
+                                    ))
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div className="adminlte-card-footer">
+                    <div className="adminlte-pagination-info">
+                        Halaman {currentPage} dari {totalPages} (Total: {totalItems} data)
+                    </div>
+                    <Pagination currentPage={currentPage} totalPages={totalPages} onPageChange={(page) => setCurrentPage(page)} />
+                </div>
+            </div>
+        </div>
+    );
+}
+
+export default ListMstEvaluasiMandiri;

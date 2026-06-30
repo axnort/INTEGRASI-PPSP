@@ -1,0 +1,373 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import DataTable from "../../../components/ui/DataTable.jsx";
+import SearchInput from "../../../components/ui/SearchInput.jsx";
+import FormInput from "../../../components/ui/FormInput.jsx";
+import Button from "../../../components/ui/Button.jsx";
+import Badge from "../../../components/ui/Badge.jsx";
+import ActionMenu from "../../../components/ActionMenu.jsx";
+import LogDetailModal from "./LogDetailModal.jsx";
+import { getAllLog } from "../../../api/log-api.js";
+
+const initialDateFilters = {
+    start_date: "",
+    end_date: "",
+};
+
+const formatDateTime = (value) => {
+    if (!value) return "-";
+    const normalized = String(value).replace(" ", "T");
+    const date = new Date(normalized);
+    if (Number.isNaN(date.getTime())) return String(value);
+
+    return date.toLocaleString("id-ID", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+    });
+};
+
+const getEventDate = (value) => {
+    if (!value) return "";
+    return String(value).slice(0, 10);
+};
+
+const normalizeText = (value) => String(value ?? "").toLowerCase();
+const normalizeLogItems = (items) =>
+    Array.isArray(items)
+        ? items.filter((item) => item && typeof item === "object")
+        : [];
+
+function AllLog() {
+    const [allLog, setAllLog] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [errorMsg, setErrorMsg] = useState("");
+
+    const [filterInput, setFilterInput] = useState("");
+    const [activeFilter, setActiveFilter] = useState("");
+    const [dateFilters, setDateFilters] = useState(initialDateFilters);
+    const [activeDateFilters, setActiveDateFilters] = useState(initialDateFilters);
+    const [isFilterExpanded, setIsFilterExpanded] = useState(false);
+
+    const [currentPage, setCurrentPage] = useState(1);
+    const [perPage, setPerPage] = useState(10);
+    const [sortConfig, setSortConfig] = useState({ key: "event_time", direction: "desc" });
+
+    const [selectedLogId, setSelectedLogId] = useState(null);
+    const [showDetailModal, setShowDetailModal] = useState(false);
+
+    const fetchData = useCallback(async () => {
+        try {
+            setLoading(true);
+            setErrorMsg("");
+
+            const response = await getAllLog();
+            const payload = response?.data ?? response;
+
+            let items = [];
+            if (Array.isArray(payload?.data)) {
+                const first = payload.data[0];
+                if (Array.isArray(first?.data)) {
+                    items = first.data;
+                } else if (Array.isArray(first)) {
+                    items = first;
+                } else if (Array.isArray(payload.data)) {
+                    items = payload.data;
+                }
+            } else if (Array.isArray(payload)) {
+                items = payload;
+            }
+
+            setAllLog(normalizeLogItems(items));
+            console.log(response);
+        } catch (error) {
+            console.error(error);
+            setErrorMsg(error.message || "Gagal memuat log aktivitas.");
+        } finally {
+            setLoading(false);
+        }
+    }, [perPage, currentPage]);
+
+    useEffect(() => {
+        fetchData();
+    }, [fetchData]);
+
+    const handleDateFilterChange = (e) => {
+        const { name, value } = e.target;
+        setDateFilters((prev) => ({ ...prev, [name]: value }));
+    };
+
+    const handleApplyFilters = () => {
+        setCurrentPage(1);
+        setActiveFilter(filterInput.trim());
+        setActiveDateFilters(dateFilters);
+    };
+
+    const handleResetFilters = () => {
+        setFilterInput("");
+        setActiveFilter("");
+        setDateFilters(initialDateFilters);
+        setActiveDateFilters(initialDateFilters);
+        setCurrentPage(1);
+    };
+
+    const handleSort = (key, direction) => {
+        setSortConfig({ key, direction });
+        setCurrentPage(1);
+    };
+
+    const filteredData = useMemo(() => {
+        const keyword = normalizeText(activeFilter);
+
+        return allLog.filter((item) => {
+            if (!item || typeof item !== "object") {
+                return false;
+            }
+
+            const haystack = [
+                item.actor_username,
+                item.username,
+                item.nama_karyawan,
+                item.actor_role,
+                item.activity_name,
+                item.related_data,
+                item.activity_description,
+                item.event_time,
+            ]
+                .map(normalizeText)
+                .join(" ");
+
+            const matchKeyword = !keyword || haystack.includes(keyword);
+
+            const eventDate = getEventDate(item.event_time);
+            const matchStart = !activeDateFilters.start_date || eventDate >= activeDateFilters.start_date;
+            const matchEnd = !activeDateFilters.end_date || eventDate <= activeDateFilters.end_date;
+
+            return matchKeyword && matchStart && matchEnd;
+        });
+    }, [allLog, activeFilter, activeDateFilters]);
+
+    const sortedFilteredData = useMemo(() => {
+        const items = [...filteredData];
+        const { key, direction } = sortConfig;
+        if (!key) return items;
+
+        const dir = direction === "desc" ? -1 : 1;
+
+        return items.sort((a, b) => {
+            let aValue = a?.[key];
+            let bValue = b?.[key];
+
+            if (key === "event_time") {
+                aValue = new Date(String(aValue ?? "").replace(" ", "T")).getTime();
+                bValue = new Date(String(bValue ?? "").replace(" ", "T")).getTime();
+            } else {
+                aValue = normalizeText(aValue);
+                bValue = normalizeText(bValue);
+            }
+
+            if (aValue < bValue) return -1 * dir;
+            if (aValue > bValue) return 1 * dir;
+            return 0;
+        });
+    }, [filteredData, sortConfig]);
+
+    const totalItems = sortedFilteredData.length;
+    const totalPages = Math.max(1, Math.ceil(totalItems / perPage));
+    const safePage = Math.min(currentPage, totalPages);
+
+    const paginatedData = useMemo(() => {
+        const start = (safePage - 1) * perPage;
+        return sortedFilteredData.slice(start, start + perPage);
+    }, [sortedFilteredData, safePage, perPage]);
+
+    useEffect(() => {
+        if (currentPage > totalPages) {
+            setCurrentPage(totalPages);
+        }
+    }, [currentPage, totalPages]);
+
+    const openDetail = (id) => {
+        setSelectedLogId(id);
+        setShowDetailModal(true);
+    };
+
+    const hasActiveDateFilters = Object.values(activeDateFilters).some(Boolean);
+
+    const columns = [
+        {
+            key: "row_number",
+            label: "#",
+            sortable: false,
+            align: "center",
+            render: (_, __, idx) => ((safePage - 1) * perPage) + idx + 1,
+        },
+        {
+            key: "actor_username",
+            label: "NIP",
+            sortable: true,
+            render: (val) => <code className="adminlte-code">{val || "-"}</code>,
+        },
+        {
+            key: "nama_karyawan",
+            label: "Nama Karyawan",
+            sortable: true,
+            render: (val) => <span style={{ fontWeight: 600, color: "#334155" }}>{val || "-"}</span>,
+        },
+        {
+            key: "actor_role",
+            label: "Role",
+            sortable: true,
+            render: (val) => <Badge variant="primary">{val || "-"}</Badge>,
+        },
+        {
+            key: "activity_name",
+            label: "Aktivitas",
+            sortable: true,
+        },
+        {
+            key: "related_data",
+            label: "Endpoint",
+            sortable: true,
+        },
+        {
+            key: "event_time",
+            label: "Waktu",
+            sortable: true,
+            render: (val) => formatDateTime(val),
+        },
+        {
+            key: "activity_description",
+            label: "Deskripsi",
+            sortable: false,
+            render: (val) => (
+                <span className="text-muted" style={{ display: "inline-block", maxWidth: "360px", whiteSpace: "normal" }}>
+                    {val || "-"}
+                </span>
+            ),
+        },
+        {
+            key: "actions",
+            label: "Aksi",
+            sortable: false,
+            align: "center",
+            render: (_, row) => (
+                <div onClick={(e) => e.stopPropagation()}>
+                    <ActionMenu
+                        actions={[
+                            {
+                                label: "Lihat Detail",
+                                onClick: () => openDetail(row.id_access_log),
+                                color: "var(--brand-primary-500)",
+                            },
+                        ]}
+                    />
+                </div>
+            ),
+        },
+    ];
+
+    const searchActions = (
+        <SearchInput
+            placeholder="Cari NIP / nama / aktivitas..."
+            value={filterInput}
+            onChange={setFilterInput}
+            onSearch={() => {
+                setCurrentPage(1);
+                setActiveFilter(filterInput.trim());
+            }}
+        />
+    );
+
+    const headerActions = (
+        <div className="d-flex flex-column w-100 gap-2">
+            <div className="d-flex flex-wrap align-items-center gap-2">
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="d-flex align-items-center gap-1"
+                    onClick={() => setIsFilterExpanded((prev) => !prev)}
+                >
+                    <i className="bi bi-funnel"></i>
+                    Filter Tanggal
+                </Button>
+            </div>
+
+            {isFilterExpanded && (
+                <div className="w-100 p-3 bg-light rounded" style={{ border: "1px solid #e2e8f0", marginTop: "8px" }}>
+                    <div className="flex flex-wrap gap-2">
+                        <div className="flex-1">
+                            <FormInput
+                                label="Tanggal dari"
+                                type="datetime-local"
+                                name="start_date"
+                                value={dateFilters.start_date}
+                                onChange={handleDateFilterChange}
+                            />
+                        </div>
+                        <div className="flex-1">
+                            <FormInput
+                                label="Tanggal sampai"
+                                type="datetime-local"
+                                name="end_date"
+                                value={dateFilters.end_date}
+                                onChange={handleDateFilterChange}
+                            />
+                        </div>
+                    </div>
+
+                    <div className="d-flex justify-content-end gap-2 mt-3">
+                        {(activeFilter || hasActiveDateFilters) && (
+                            <Button type="button" variant="outline" size="sm" onClick={handleResetFilters}>
+                                Reset Semua Filter
+                            </Button>
+                        )}
+                        <Button type="button" variant="primary" size="sm" onClick={handleApplyFilters}>
+                            Terapkan Filter
+                        </Button>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+
+    if (errorMsg) {
+        return (
+            <div className="alert alert-danger mx-3 my-2" role="alert">
+                {errorMsg}
+            </div>
+        );
+    }
+
+    return (
+        <div style={{ padding: 0 }}>
+            <DataTable
+                title="Seluruh Log Aktivitas"
+                columns={columns}
+                data={paginatedData}
+                loading={loading}
+                emptyText="Tidak ada log aktivitas ditemukan."
+                searchActions={searchActions}
+                headerActions={headerActions}
+                meta={{
+                    current_page: safePage,
+                    last_page: totalPages,
+                    per_page: perPage,
+                    total: totalItems,
+                }}
+                onPageChange={setCurrentPage}
+                onPageSizeChange={(size) => {
+                    setPerPage(size);
+                    setCurrentPage(1);
+                }}
+                onSort={handleSort}
+                sort={{ key: sortConfig.key, dir: sortConfig.direction }}
+            />
+        </div>
+    );
+}
+
+export default AllLog;

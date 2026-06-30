@@ -1,0 +1,9 @@
+{
+    "montserrat": {
+        "normal": "D:\\DEVELOPMENTS\\LARAVEL\\integrasi\\be\\storage\\fonts\/montserrat_normal_7cb1ba192474e7b126073500cfab9457",
+        "500": "D:\\DEVELOPMENTS\\LARAVEL\\integrasi\\be\\storage\\fonts\/montserrat_500_bf52af000811533c9e218ba62e949b97",
+        "600": "D:\\DEVELOPMENTS\\LARAVEL\\integrasi\\be\\storage\\fonts\/montserrat_600_58a645c3148cdbaeb5cbcddcf2f1bbec",
+        "bold": "D:\\DEVELOPMENTS\\LARAVEL\\integrasi\\be\\storage\\fonts\/montserrat_bold_93a2aae26e8386e604af7f79bcd7d8e9",
+        "800": "montserrat_800_7fd78b596072fe3bee84c34dc7af2121"
+    }
+}

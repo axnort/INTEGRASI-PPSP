@@ -1,0 +1,487 @@
+import { useState, useEffect, useMemo } from "react";
+import { useAuth } from "../../../context/AuthContext.jsx";
+import { Navigate, Link, useLocation } from "react-router";
+import ActionMenu from "../../../components/ActionMenu.jsx";
+import { useAlert } from "../../../hooks/useAlert.js";
+import DetailPresensiKaryawanList from "./components/DetailPresensiKaryawanList.jsx";
+import CreatePresensiKaryawanModal from "./components/CreatePresensiKaryawanModal.jsx";
+
+const API_URL = import.meta.env.VITE_API_URL || import.meta.env.API_URL || "http://127.0.0.1:8000/api";
+
+function DaftarPresensiKaryawan() {
+    const { user, loading } = useAuth();
+    const { confirm: alertConfirm, success: alertSuccess, error: alertError } = useAlert();
+    const location = useLocation();
+    
+    const [isLoading, setIsLoading] = useState(false);
+    const [successMsg, setSuccessMsg] = useState("");
+    const [errorMsg, setErrorMsg] = useState("");
+    const [presensiList, setPresensiList] = useState([]);
+    const [page, setPage] = useState(1);
+    const [perPage, setPerPage] = useState(10);
+    const [filterInput, setFilterInput] = useState("");
+    const [filterDate, setFilterDate] = useState("");
+    const [meta, setMeta] = useState(null);
+    const [selectedNip, setSelectedNip] = useState(null);
+    const [showDetailModal, setShowDetailModal] = useState(false);
+    const [showCreateModal, setShowCreateModal] = useState(false);
+    const [sortConfig, setSortConfig] = useState({ key: null, direction: "asc" });
+
+    const hasAccess = (menuName) => {
+        if (!user || !user.menus) return false;
+        return user.menus.some(m => m.nama_menu === menuName);
+    };
+
+    // Determine if viewing "all" or "own" based on current route
+    const isOwnPage = location.pathname === "/presensi-saya-karyawan";
+    
+    const canRead = hasAccess("presensi_karyawan_read");
+    const canReadOwn = hasAccess("presensi_karyawan_saya");
+    const canUpdate = hasAccess("presensi_karyawan_update");
+    const canDelete = hasAccess("presensi_karyawan_delete");
+    const canCreate = hasAccess("presensi_karyawan_create");
+
+    // Reset state when switching between own page and show all
+    useEffect(() => {
+        setPresensiList([]);
+        setPage(1);
+        setMeta(null);
+        setSelectedNip(null);
+        setShowDetailModal(false);
+    }, [isOwnPage]);
+
+    useEffect(() => {
+        if (user) {
+            const controller = new AbortController();
+            fetchData(page, perPage, filterInput, filterDate, controller);
+            return () => controller.abort();
+        }
+    }, [user, page, perPage, isOwnPage]);
+
+    const fetchData = async (currentPage = page, currentPerPage = perPage, currentFilter = filterInput, currentDate = filterDate, controller = new AbortController()) => {
+        try {
+            setIsLoading(true);
+            const token = localStorage.getItem("token");
+            let endpoint = "/presensi-karyawan/saya";
+            
+            if (canRead && !isOwnPage) {
+                endpoint = "/presensi-karyawan/grouped";
+            } else if (canRead && isOwnPage) {
+                endpoint = "/presensi-karyawan";
+            }
+            
+            const url = new URL(`${API_URL}${endpoint}`);
+
+            url.searchParams.append("page", currentPage);
+            url.searchParams.append("per_page", currentPerPage);
+            if (currentFilter) url.searchParams.append("nip_karyawan", currentFilter);
+            if (currentDate) url.searchParams.append("tgl_masuk", currentDate);
+
+            const res = await fetch(url, {
+                headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+                signal: controller.signal,
+            });
+            const result = await res.json();
+
+            if (!res.ok || !result.status) throw new Error(result.message || "Gagal mengambil data.");
+
+            const payload = result.data;
+            setPresensiList(payload.items || []);
+            setMeta(payload.pagination || {});
+        } catch (error) {
+            if (error.name === "AbortError") return;
+            setErrorMsg(error.message || "Gagal mengambil data presensi");
+            console.error(error);
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const handleSearch = (e) => {
+        e.preventDefault();
+        setPage(1);
+        fetchData(1, perPage, filterInput, filterDate);
+    };
+
+    const handleSort = (key) => {
+        setSortConfig((prev) => ({
+            key,
+            direction: prev.key === key && prev.direction === "asc" ? "desc" : "asc",
+        }));
+    };
+
+    const getSortValue = (item, key) => {
+        const valueMap = {
+            row_number: presensiList.indexOf(item),
+            nip_karyawan: item.nip_karyawan,
+            nama_lengkap_gelar: item.nama_lengkap_gelar,
+            waktu_masuk: item.waktu_masuk,
+            status_presensi_karyawan: item.status_presensi_karyawan,
+        };
+        return valueMap[key] ?? "";
+    };
+
+    const sortedPresensiList = useMemo(() => {
+        // Apply client-side filtering
+        let filtered = presensiList;
+        
+        // Filter by NIP or name
+        if (!isOwnPage && canRead && filterInput) {
+            filtered = filtered.filter(item => 
+                item.nip_karyawan?.toLowerCase().includes(filterInput.toLowerCase()) ||
+                item.nama_lengkap_gelar?.toLowerCase().includes(filterInput.toLowerCase())
+            );
+        }
+        
+        // Filter by date
+        if (filterDate) {
+            filtered = filtered.filter(item => {
+                if (!item.waktu_masuk) return false;
+                try {
+                    const itemDate = new Date(item.waktu_masuk).toISOString().split('T')[0];
+                    return itemDate === filterDate;
+                } catch (e) {
+                    return false;
+                }
+            });
+        }
+        
+        // Apply sorting if configured
+        if (sortConfig.key) {
+            return [...filtered].sort((a, b) => {
+                let aValue = getSortValue(a, sortConfig.key);
+                let bValue = getSortValue(b, sortConfig.key);
+                if (aValue === null || aValue === undefined) aValue = "";
+                if (bValue === null || bValue === undefined) bValue = "";
+                if (typeof aValue === "string") aValue = aValue.toLowerCase();
+                if (typeof bValue === "string") bValue = bValue.toLowerCase();
+                if (aValue < bValue) return sortConfig.direction === "asc" ? -1 : 1;
+                if (aValue > bValue) return sortConfig.direction === "asc" ? 1 : -1;
+                return 0;
+            });
+        }
+        
+        return filtered;
+    }, [presensiList, sortConfig, filterInput, filterDate, isOwnPage, canRead]);
+
+    const renderSortHeader = (key, label, style = {}) => {
+        const isSorted = sortConfig.key === key;
+        const icon = isSorted ? (sortConfig.direction === "asc" ? "▲" : "▼") : "↕";
+        return (
+            <th style={style}>
+                <button
+                    type="button"
+                    className="adminlte-sort-header"
+                    onClick={() => handleSort(key)}
+                    style={{ width: "100%" }}
+                    aria-label={`Urutkan berdasarkan ${label}`}
+                >
+                    <span>{label}</span>
+                    <span className="adminlte-sort-icon" aria-hidden="true">{icon}</span>
+                </button>
+            </th>
+        );
+    };
+
+    const handleDelete = async (id, tgl) => {
+        const confirmed = await alertConfirm({
+            title: "Hapus Presensi",
+            message: `Apakah Anda yakin ingin menghapus presensi tanggal ${new Date(tgl).toLocaleDateString('id-ID')}? Tindakan ini tidak dapat dibatalkan.`,
+            confirmText: "Ya, hapus",
+            confirmClassName: "btn-danger",
+        });
+        if (!confirmed) return;
+
+        try {
+            const token = localStorage.getItem("token");
+            const res = await fetch(`${API_URL}/presensi-karyawan/${id}`, {
+                method: "DELETE",
+                headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+            });
+            const data = await res.json();
+
+            if (!res.ok || !data.status) throw new Error(data.message || "Gagal menghapus.");
+
+            alertSuccess("Presensi berhasil dihapus");
+            fetchData(1, perPage, filterInput, filterDate);
+        } catch (error) {
+            alertError(error.message || "Gagal menghapus presensi");
+        }
+    };
+
+    if (loading) {
+        return <div style={{ padding: "var(--space-4)", textAlign: "center" }}>Loading...</div>;
+    }
+
+    if (!user) {
+        return <Navigate to="/login" />;
+    }
+
+    if (!canRead && !canReadOwn) {
+        return <Navigate to="/dashboard" />;
+    }
+
+    const formatDate = (d) => {
+        if (!d) return "-";
+        return new Date(d).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+    };
+
+    const formatDateTime = (dt) => {
+        if (!dt) return "-";
+        return new Date(dt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+    };
+
+    const getStatusBadgeStyle = (status) => {
+        switch (status) {
+            case 'Menunggu':
+                return { backgroundColor: "#FFF3E0", color: "#F57C00", border: "none" };
+            case 'Divalidasi':
+                return { backgroundColor: "#E8F5E9", color: "#2E7D32", border: "none" };
+            case 'Ditolak':
+                return { backgroundColor: "#FFEBEE", color: "#D32F2F", border: "none" };
+            case 'Dihapus':
+                return { backgroundColor: "#F3E5F5", color: "#7B1FA2", border: "none" };
+            default:
+                return { backgroundColor: "#F5F5F5", color: "#666", border: "none" };
+        }
+    };
+
+    const renderStatusBadge = (status) => {
+        const style = getStatusBadgeStyle(status);
+        return (
+            <span style={{
+                display: "inline-flex",
+                alignItems: "center",
+                padding: "4px 10px",
+                borderRadius: "8px",
+                fontSize: "12px",
+                fontWeight: 700,
+                lineHeight: "16px",
+                border: style.border,
+                backgroundColor: style.backgroundColor,
+                color: style.color,
+                textTransform: "capitalize"
+            }}>
+                {status}
+            </span>
+        );
+    };
+
+    return (
+        <div style={{ padding: "0" }}>
+            {successMsg && (
+                <div style={{
+                    backgroundColor: "#E8F5E9",
+                    color: "var(--success)",
+                    padding: "var(--space-3)",
+                    borderRadius: "var(--radius-small)",
+                    marginBottom: "var(--space-3)",
+                    borderLeft: "4px solid var(--success)"
+                }}>
+                    {successMsg}
+                </div>
+            )}
+
+            {errorMsg && (
+                <div style={{
+                    backgroundColor: "#FFEBEE",
+                    color: "var(--error)",
+                    padding: "var(--space-3)",
+                    borderRadius: "var(--radius-small)",
+                    marginBottom: "var(--space-3)",
+                    borderLeft: "4px solid var(--error)"
+                }}>
+                    {errorMsg}
+                </div>
+            )}
+
+            <div className="adminlte-card card">
+                <div className="adminlte-card-header">
+                    <h3 className="adminlte-card-title">Data Presensi</h3>
+                    <form className="adminlte-card-tools w-full sm:w-auto" onSubmit={handleSearch}>
+                        <div className="flex items-center gap-2 w-full sm:w-auto">
+                            {!isOwnPage && (
+                                <div className="relative w-full sm:w-64 md:w-80">
+                                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                                        <svg className="h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                                        </svg>
+                                    </div>
+                                    <input
+                                        type="search"
+                                        placeholder="Cari NIP atau nama..."
+                                        className="block w-full pl-10 pr-3 py-2 border border-gray-200 rounded-lg leading-5 bg-gray-50 text-gray-900 placeholder-gray-500 focus:outline-none focus:bg-white focus:border-brand-primary-500 focus:ring-1 focus:ring-brand-primary-500 sm:text-sm transition-colors duration-200"
+                                        value={filterInput}
+                                        onChange={(e) => setFilterInput(e.target.value)}
+                                    />
+                                </div>
+                            )}
+                            <div className="relative w-40">
+                                <input
+                                    type="date"
+                                    className="block w-full px-3 py-2 border border-gray-200 rounded-lg leading-5 bg-gray-50 text-gray-900 placeholder-gray-500 focus:outline-none focus:bg-white focus:border-brand-primary-500 focus:ring-1 focus:ring-brand-primary-500 sm:text-sm transition-colors duration-200"
+                                    value={filterDate}
+                                    onChange={(e) => setFilterDate(e.target.value)}
+                                />
+                            </div>
+                            <button
+                                type="submit"
+                                className="px-4 py-2 text-sm font-semibold text-white bg-brand-primary-500 hover:bg-brand-primary-600 focus:outline-none transition-colors duration-200 flex-shrink-0"
+                                style={{ borderRadius: '8px', minHeight: '38px' }}
+                            >
+                                Cari
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <div className="adminlte-toolbar">
+                    <div className="adminlte-toolbar-actions">
+                        {!isOwnPage && canCreate && (
+                            <button onClick={() => setShowCreateModal(true)} className="btn btn-primary adminlte-btn">
+                                Presensi Manual
+                            </button>
+                        )}
+                    </div>
+                    <div className="adminlte-toolbar-filters">
+                        <label className="adminlte-filter">
+                            <span>Page Size</span>
+                            <select
+                                className="form-select adminlte-select"
+                                value={perPage}
+                                onChange={(e) => { setPerPage(Number(e.target.value)); setPage(1); }}
+                            >
+                                <option value="5">5</option>
+                                <option value="10">10</option>
+                                <option value="25">25</option>
+                                <option value="50">50</option>
+                            </select>
+                        </label>
+                    </div>
+                </div>
+
+                <div className="adminlte-card-body">
+                    <div className="table-responsive">
+                        <table className="adminlte-table table-striped-even">
+                            <thead>
+                                <tr>
+                                    {!isOwnPage && canRead ? (
+                                        <>
+                                            {renderSortHeader("row_number", "#", { width: "72px" })}
+                                            {renderSortHeader("nip_karyawan", "NIP")}
+                                            {renderSortHeader("nama_lengkap_gelar", "Nama")}
+                                            <th style={{ width: "100px", textAlign: "center" }}>Aksi</th>
+                                        </>
+                                    ) : (
+                                        <>
+                                            {renderSortHeader("waktu_masuk", "Tanggal", { width: "100px" })}
+                                            {renderSortHeader("nama_lengkap_gelar", "Karyawan")}
+                                            <th style={{ width: "100px", textAlign: "center" }}>Jam Masuk</th>
+                                            <th style={{ width: "100px", textAlign: "center" }}>Jam Keluar</th>
+                                            {renderSortHeader("status_presensi_karyawan", "Status", { width: "100px" })}
+                                            {canDelete && <th style={{ width: "80px", textAlign: "center" }}>Aksi</th>}
+                                        </>
+                                    )}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {isLoading ? (
+                                    Array.from({ length: Math.min(perPage, 10) }).map((_, idx) => (
+                                        <tr key={`presensi-skeleton-${idx}`}>
+                                            <td colSpan={!isOwnPage && canRead ? "4" : (canDelete ? "6" : "5")}><span className="adminlte-skeleton" style={{ width: "80%" }} /></td>
+                                        </tr>
+                                    ))
+                                ) : !isOwnPage && canRead ? (
+                                    sortedPresensiList.length === 0 ? (
+                                        <tr>
+                                            <td colSpan="4" className="adminlte-empty-state">Tidak ada data presensi ditemukan.</td>
+                                        </tr>
+                                    ) : (
+                                        sortedPresensiList.map((item, idx) => (
+                                            <tr key={item.nip_karyawan} className="adminlte-clickable-row" role="button" tabIndex={0} onClick={() => { setSelectedNip(item.nip_karyawan); setShowDetailModal(true); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedNip(item.nip_karyawan); setShowDetailModal(true); }}}>
+                                                <td>{((page - 1) * perPage) + idx + 1}</td>
+                                                <td><code className="adminlte-code">{item.nip_karyawan}</code></td>
+                                                <td><strong>{item.nama_lengkap_gelar || "-"}</strong></td>
+                                                <td className="text-center" onClick={(e) => e.stopPropagation()}>
+                                                    <ActionMenu actions={[{ label: "Lihat Detail", onClick: () => { setSelectedNip(item.nip_karyawan); setShowDetailModal(true); }, color: "var(--brand-primary-500)" }]} />
+                                                </td>
+                                            </tr>
+                                        ))
+                                    )
+                                ) : (
+                                    sortedPresensiList.length === 0 ? (
+                                        <tr>
+                                            <td colSpan={canDelete ? "6" : "5"} className="adminlte-empty-state">Tidak ada data presensi ditemukan.</td>
+                                        </tr>
+                                    ) : (
+                                        sortedPresensiList.map(item => (
+                                            <tr key={item.id_presensi_karyawan}>
+                                                <td>{formatDate(item.waktu_masuk)}</td>
+                                                <td>{item.karyawan?.nama_lengkap_gelar || "-"}</td>
+                                                <td style={{ textAlign: "center" }}>{formatDateTime(item.waktu_masuk)}</td>
+                                                <td style={{ textAlign: "center" }}>{formatDateTime(item.waktu_keluar)}</td>
+                                                <td style={{ textAlign: "center" }}>{renderStatusBadge(item.status_presensi_karyawan)}</td>
+                                                {canDelete && (<td style={{ textAlign: "center" }}><button onClick={() => handleDelete(item.id_presensi_karyawan, item.waktu_masuk)} style={{ backgroundColor: "transparent", color: "var(--error)", border: "none", cursor: "pointer", padding: "4px 8px", borderRadius: "4px", fontSize: "12px", fontWeight: 500 }} onMouseEnter={(e) => e.target.style.backgroundColor = "#FFEBEE"} onMouseLeave={(e) => e.target.style.backgroundColor = "transparent"}>Hapus</button></td>)}
+                                            </tr>
+                                        ))
+                                    )
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                {meta && meta.lastPage > 1 && (
+                    <div className="adminlte-card-footer">
+                        <div className="adminlte-pagination-info">
+                            {presensiList.length === 0 ? "0" : ((page - 1) * perPage) + 1} - {Math.min(page * perPage, meta.total || 0)} dari {meta.total || 0}
+                        </div>
+                        <ul className="adminlte-pagination" aria-label="Navigasi halaman presensi">
+                            <li>
+                                <button type="button" className="adminlte-page-link" onClick={() => setPage(Math.max(1, page - 1))} disabled={page === 1 || isLoading}>Prev</button>
+                            </li>
+                            {Array.from({ length: meta.lastPage }).map((_, idx) => {
+                                const pageNum = idx + 1;
+                                if (Math.abs(pageNum - page) <= 2 || pageNum === 1 || pageNum === meta.lastPage) {
+                                    return (
+                                        <li key={pageNum}>
+                                            <button type="button" className={`adminlte-page-link ${pageNum === page ? "active" : ""}`} onClick={() => setPage(pageNum)} disabled={isLoading}>{pageNum}</button>
+                                        </li>
+                                    );
+                                }
+                                return null;
+                            })}
+                            <li>
+                                <button type="button" className="adminlte-page-link" onClick={() => setPage(Math.min(meta.lastPage, page + 1))} disabled={page === meta.lastPage || isLoading}>Next</button>
+                            </li>
+                        </ul>
+                    </div>
+                )}
+            </div>
+
+            {/* Detail Modal */}
+            {selectedNip && (
+                <DetailPresensiKaryawanList
+                    isOpen={showDetailModal}
+                    onClose={() => setShowDetailModal(false)}
+                    nip={selectedNip}
+                    nama={presensiList.find(item => item.nip_karyawan === selectedNip)?.nama_lengkap_gelar || ""}
+                />
+            )}
+
+            {/* Create Presensi Modal */}
+            <CreatePresensiKaryawanModal
+                isOpen={showCreateModal}
+                onClose={() => setShowCreateModal(false)}
+                onSuccess={() => {
+                    setShowCreateModal(false);
+                    fetchData();
+                    alertSuccess("Presensi berhasil ditambahkan");
+                }}
+                canUpdate={canUpdate}
+            />
+        </div>
+    );
+}
+
+export default DaftarPresensiKaryawan;

@@ -1,0 +1,15 @@
+DirectoryIndex public/index.php
+
+<IfModule mod_rewrite.c>
+    Options -Indexes
+    RewriteEngine On
+    RewriteBase /
+
+    # Let existing files/directories be served as-is
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
+
+    # Route everything else through the public folder (so its .htaccess and index.php take over)
+    RewriteRule ^(.*)$ public/$1 [L,QSA]
+</IfModule>

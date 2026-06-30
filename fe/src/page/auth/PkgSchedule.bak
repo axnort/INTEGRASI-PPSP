@@ -1,0 +1,698 @@
+import { useEffect, useState } from "react";
+import { Navigate } from "react-router";
+import { getKaryawan } from "../../api/karyawan-api.js";
+import { useAuth } from "../../context/AuthContext.jsx";
+import { useAlert } from "../../hooks/useAlert.js";
+
+const API_URL = import.meta.env.VITE_API_URL || import.meta.env.API_URL || "http://127.0.0.1:8000/api";
+
+const formatDateForInput = (date) => {
+    return date.toISOString().split("T")[0];
+};
+
+
+const getAuthHeaders = () => ({
+    Authorization: `Bearer ${localStorage.getItem("token")}`,
+    "Content-Type": "application/json",
+    Accept: "application/json",
+});
+
+const isGuruByData = (item) => {
+    // Check jabatan_fungsional field (string)
+    const jabatanFungsional = String(item?.jabatan_fungsional || "").trim().toLowerCase();
+    if (jabatanFungsional && jabatanFungsional.includes("guru")) return true;
+
+    // Check jabatan field (string)
+    const jabatanStr = String(item?.jabatan || "").trim().toLowerCase();
+    if (jabatanStr && jabatanStr.includes("guru")) return true;
+
+    // Check jabatan as array of objects (e.g. [{deskripsi_jabatan: "Guru"}])
+    if (Array.isArray(item?.jabatan)) {
+        const hasGuru = item.jabatan.some(
+            (j) => String(j?.deskripsi_jabatan || j?.nama_jabatan || "").toLowerCase().includes("guru")
+        );
+        if (hasGuru) return true;
+    }
+
+    // Check jenis_karyawan or kategori
+    const jenis = String(item?.jenis_karyawan || item?.kategori || "").trim().toLowerCase();
+    if (jenis && jenis.includes("guru")) return true;
+
+    return false;
+};
+
+const normalizeGuruList = (items = []) => {
+    return items
+        .map((item) => ({
+            nip_karyawan: String(item?.nip_karyawan || item?.nip || ""),
+            nama_karyawan: item?.nama_karyawan || item?.nama || item?.nama_guru || "",
+            jabatan_fungsional: item?.jabatan_fungsional || item?.jabatan || "",
+        }))
+        .filter((item) => item.nip_karyawan);
+};
+
+const dedupeByNip = (items = []) => {
+    const seen = new Set();
+
+    return items.filter((item) => {
+        if (seen.has(item.nip_karyawan)) return false;
+        seen.add(item.nip_karyawan);
+        return true;
+    });
+};
+
+
+function PkgSchedule() {
+    const { user, loading } = useAuth();
+    const alert = useAlert();
+    const [selectedDate, setSelectedDate] = useState(formatDateForInput(new Date()));
+    const [guruList, setGuruList] = useState([]);
+    const [randomizedGuruList, setRandomizedGuruList] = useState([]);
+    const [isLoadingGuru, setIsLoadingGuru] = useState(true);
+    const [errorMsg, setErrorMsg] = useState("");
+    const [lastRandomizedAt, setLastRandomizedAt] = useState("");
+    const [randomizedDate, setRandomizedDate] = useState("");
+    const [editingGuruNip, setEditingGuruNip] = useState(null);
+    const [editForm, setEditForm] = useState({
+        evaluator_1_nip: "",
+        evaluator_2_nip: "",
+    });
+    // Slot-aware edit state
+    const [editSlots, setEditSlots] = useState([]);          // semua slot jadwal target
+    const [editSelectedSlotKey, setEditSelectedSlotKey] = useState(""); // slot yang sedang dipilih
+    const [isLoadingEditSlots, setIsLoadingEditSlots] = useState(false);
+    const [canRandom, setCanRandom]         = useState(false);
+    const [lockReason, setLockReason]       = useState("");
+    const [isCheckingLock, setIsCheckingLock] = useState(true);
+
+    const userMenuNames = Array.isArray(user?.menus)
+        ? user.menus.map((item) => item.nama_menu)
+        : [];
+    const hasPkgScheduleAccess = userMenuNames.includes("pkg_schedule");
+
+    // Load jadwal dari DB dan cek status kunci random
+    useEffect(() => {
+        if (!user || !hasPkgScheduleAccess) return;
+
+        (async () => {
+            try {
+                const res = await fetch(`${API_URL}/pkg/schedule`, { headers: getAuthHeaders() });
+                const data = await res.json();
+                if (res.ok) {
+                    if (data?.data) {
+                        const d = data.data;
+                        if (Array.isArray(d.randomizedGuruList)) setRandomizedGuruList(d.randomizedGuruList);
+                        if (d.randomized_date) { setRandomizedDate(d.randomized_date); setSelectedDate(d.randomized_date); }
+                        if (d.created_at) setLastRandomizedAt(
+                            new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short" })
+                                .format(new Date(d.created_at))
+                        );
+                        setCanRandom(d.can_random !== false);
+                        setLockReason(d.lock_reason || "");
+                    } else {
+                        // DB kosong — reset semua
+                        setCanRandom(true);
+                    }
+                } else {
+                    setCanRandom(true);
+                }
+            } catch {
+                setCanRandom(true);
+            } finally {
+                setIsCheckingLock(false);
+            }
+        })();
+    }, [user, hasPkgScheduleAccess]);
+
+    useEffect(() => {
+        if (!user || !hasPkgScheduleAccess) return;
+
+        const fetchGuruList = async () => {
+            setIsLoadingGuru(true);
+            setErrorMsg("");
+
+            try {
+                let onlyGuru = [];
+
+                try {
+                    const response = await fetch(`${API_URL}/pkg/teachers`, {
+                        headers: getAuthHeaders(),
+                    });
+                    const data = await response.json();
+
+                    if (response.ok && data?.status && Array.isArray(data.data)) {
+                        onlyGuru = dedupeByNip(normalizeGuruList(data.data));
+                    }
+                } catch {
+                    // Fallback handled below.
+                }
+
+                if (onlyGuru.length === 0) {
+                    try {
+                        const response = await getKaryawan(1, 1000, "", "");
+                        let list = [];
+
+                        if (response?.data) {
+                            if (Array.isArray(response.data[0])) {
+                                list = response.data[0];
+                            } else if (response.data.data && Array.isArray(response.data.data)) {
+                                list = response.data.data;
+                            } else if (Array.isArray(response.data)) {
+                                list = response.data;
+                            }
+                        } else if (Array.isArray(response)) {
+                            list = response;
+                        }
+
+                        // Filter guru using flexible multi-field check
+                        const filteredGuru = list.filter((item) => isGuruByData(item));
+
+                        onlyGuru = dedupeByNip(normalizeGuruList(filteredGuru));
+
+                        // Debug: if still empty, log raw data to help diagnose
+                        if (onlyGuru.length === 0 && list.length > 0) {
+                            console.warn(
+                                "[PkgSchedule] getKaryawan returned data tapi tidak ada yang lolos filter guru.",
+                                "Contoh item pertama:",
+                                list[0]
+                            );
+                        }
+                    } catch {
+                        // Fallback handled below.
+                    }
+                }
+
+                if (onlyGuru.length === 0) {
+                    const response = await fetch(`${API_URL}/presensi/guru?per_page=1000`, {
+                        headers: getAuthHeaders(),
+                    });
+                    const data = await response.json();
+
+                    if (!response.ok || !data?.status) {
+                        throw new Error(data?.message || "Data guru belum bisa dimuat.");
+                    }
+
+                    const rawList = Array.isArray(data.data?.[0])
+                        ? data.data[0]
+                        : Array.isArray(data.data)
+                            ? data.data
+                            : [];
+
+                    onlyGuru = dedupeByNip(
+                        rawList.map((item) => ({
+                            nip_karyawan: item?.nip_karyawan || "",
+                            nama_karyawan: item?.nama_karyawan || `Guru ${item?.nip_karyawan || ""}`.trim(),
+                            jabatan_fungsional: "Guru",
+                        }))
+                    );
+                }
+
+                setGuruList(onlyGuru);
+            } catch (error) {
+                setGuruList([]);
+                setErrorMsg(error.message || "Data guru belum bisa dimuat dari backend.");
+            } finally {
+                setIsLoadingGuru(false);
+            }
+        };
+
+        fetchGuruList();
+    }, [user, hasPkgScheduleAccess]);
+
+
+    const handleRandomize = async () => {
+        if (!selectedDate) {
+            setErrorMsg("Tanggal penilaian wajib dipilih terlebih dahulu.");
+            return;
+        }
+        setErrorMsg("");
+        try {
+            const res = await fetch(`${API_URL}/pkg/randomize`, {
+                method: "POST",
+                headers: getAuthHeaders(),
+                body: JSON.stringify({ randomized_date: selectedDate }),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.status) {
+                throw new Error(data.message || "Gagal merandom jadwal PKG.");
+            }
+            const d = data.data;
+            setRandomizedGuruList(d.randomizedGuruList ?? []);
+            setRandomizedDate(d.randomized_date ?? selectedDate);
+            setLastRandomizedAt(
+                new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short" }).format(new Date())
+            );
+            setCanRandom(true);
+            setLockReason("");
+            setEditingGuruNip(null);
+            setEditForm({ evaluator_1_nip: "", evaluator_2_nip: "" });
+        } catch (err) {
+            setErrorMsg(err.message || "Terjadi kesalahan saat merandom jadwal.");
+        }
+    };
+
+    const getGuruNameByNip = (nip) => {
+        const guru = guruList.find((item) => item.nip_karyawan === nip);
+        return guru?.nama_karyawan || "-";
+    };
+
+    // Kembalikan evaluator yang tersedia untuk slot yang saat ini dipilih di form edit
+    const getAvailableEvaluators = (excludeNip = "") => {
+        const slot = editSlots.find(s => s.slot_key === editSelectedSlotKey);
+        const pool = slot ? slot.available_evaluators : guruList.filter(g => g.nip_karyawan !== editingGuruNip);
+        return pool.filter(e => e.nip_karyawan !== excludeNip);
+    };
+
+    const handleStartEdit = async (row) => {
+        setEditingGuruNip(row.nip_karyawan);
+        setEditForm({
+            evaluator_1_nip: row.evaluator_1_nip || "",
+            evaluator_2_nip: row.evaluator_2_nip || "",
+        });
+        setEditSelectedSlotKey("");
+        setEditSlots([]);
+        setIsLoadingEditSlots(true);
+        setErrorMsg("");
+        try {
+            const res = await fetch(`${API_URL}/pkg/available-evaluators/${row.nip_karyawan}`, {
+                headers: getAuthHeaders(),
+            });
+            const data = await res.json();
+            if (res.ok && data.status && Array.isArray(data.data)) {
+                setEditSlots(data.data);
+                // Pre-select slot yang jadwalnya sesuai dengan jadwal_observasi saat ini
+                const currentSlotKey = data.data.find(s =>
+                    row.jadwal_observasi && row.jadwal_observasi.startsWith(s.hari)
+                )?.slot_key || (data.data[0]?.slot_key ?? "");
+                setEditSelectedSlotKey(currentSlotKey);
+            }
+        } catch {
+            // Slot tidak berhasil dimuat, dropdown evaluator tetap tampil tanpa filter
+        } finally {
+            setIsLoadingEditSlots(false);
+        }
+    };
+
+    const handleCancelEdit = () => {
+        setEditingGuruNip(null);
+        setEditForm({ evaluator_1_nip: "", evaluator_2_nip: "" });
+        setEditSlots([]);
+        setEditSelectedSlotKey("");
+    };
+
+    const handleSaveEdit = async (row) => {
+        // If an evaluator is locked, we preserve its current NIP
+        const val1 = row.evaluator_1_locked ? row.evaluator_1_nip : editForm.evaluator_1_nip;
+        const val2 = row.evaluator_2_locked ? row.evaluator_2_nip : editForm.evaluator_2_nip;
+
+        if (!val1 && !val2) {
+            setErrorMsg("Minimal satu evaluator wajib dipilih.");
+            return;
+        }
+
+        if (val1 === row.nip_karyawan || val2 === row.nip_karyawan) {
+            setErrorMsg("Guru yang dinilai tidak boleh menjadi evaluator untuk dirinya sendiri.");
+            return;
+        }
+
+        if (val1 && val1 === val2) {
+            setErrorMsg("Evaluator 1 dan Evaluator 2 harus berbeda.");
+            return;
+        }
+
+        const confirmed = await alert.confirm({
+            title: "Simpan Perubahan Evaluator",
+            message: `Simpan perubahan evaluator untuk ${row.nama_karyawan}?`,
+            confirmText: "Ya, simpan",
+            confirmClassName: "btn-primary",
+        });
+
+        if (!confirmed) return;
+
+        try {
+            const res = await fetch(`${API_URL}/pkg/schedule/update-evaluator/${row.nip_karyawan}`, {
+                method: "PUT",
+                headers: getAuthHeaders(),
+                body: JSON.stringify({
+                    evaluator_1_nip: val1,
+                    evaluator_2_nip: val2,
+                }),
+            });
+
+            const data = await res.json();
+            if (!res.ok || !data.status) {
+                throw new Error(data.message || "Gagal memperbarui evaluator.");
+            }
+
+            alert.success("Evaluator berhasil diperbarui.");
+            setErrorMsg("");
+            handleCancelEdit();
+            
+            // Re-fetch the schedule from backend to reflect the updated state
+            const fetchRes = await fetch(`${API_URL}/pkg/schedule`, { headers: getAuthHeaders() });
+            const fetchData = await fetchRes.json();
+            if (fetchRes.ok && fetchData.status) {
+                const d = fetchData.data;
+                if (Array.isArray(d.randomizedGuruList)) setRandomizedGuruList(d.randomizedGuruList);
+                if (d.randomized_date) { 
+                    setRandomizedDate(d.randomized_date); 
+                    setSelectedDate(d.randomized_date); 
+                }
+                if (d.created_at) {
+                    setLastRandomizedAt(
+                        new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short" })
+                            .format(new Date(d.created_at))
+                    );
+                }
+                setCanRandom(d.can_random !== false);
+                setLockReason(d.lock_reason || "");
+            }
+        } catch (error) {
+            setErrorMsg(error.message || "Terjadi kesalahan saat memperbarui evaluator.");
+        }
+    };
+
+    const handleRequestCancelEdit = async () => {
+        const confirmed = await alert.confirm({
+            title: "Batalkan Edit Evaluator",
+            message: "Perubahan evaluator yang belum disimpan akan dibatalkan. Lanjutkan?",
+            confirmText: "Ya, batalkan",
+            confirmClassName: "btn-danger",
+        });
+
+        if (!confirmed) return;
+
+        handleCancelEdit();
+    };
+
+    if (loading) return <div>Memuat...</div>;
+    if (!user) return <Navigate to="/login" replace />;
+    if (!hasPkgScheduleAccess) return <Navigate to="/dashboard" replace />;
+
+    return (
+        <div style={{ padding: "0" }}>
+            <div className="flexbar" style={{ marginBottom: "var(--space-4)" }}>
+                <div>
+                    <h2 style={{ margin: 0 }}>Jadwal Penilaian PKG</h2>
+                    <p className="text-body-regular text-low-em" style={{ margin: "4px 0 0 0" }}>
+                        Pilih tanggal penilaian lalu acak daftar guru untuk membentuk pembagian dua evaluator rekan sejawat.
+                    </p>
+                </div>
+            </div>
+
+            <div
+                className="card"
+                style={{
+                    display: "grid",
+                    gridTemplateColumns: "1fr 1fr auto",
+                    gap: "var(--space-3)",
+                    alignItems: "end",
+                }}
+            >
+                {/* Target Minggu Penilaian */}
+                <div>
+                    <label
+                        htmlFor="tgl-penilaian-pkg"
+                        className="text-body-small"
+                        style={{ display: "block", fontWeight: 600, marginBottom: "8px" }}
+                    >
+                        Target Minggu Penilaian
+                    </label>
+                    <input
+                        id="tgl-penilaian-pkg"
+                        type="date"
+                        className="input-field"
+                        value={selectedDate}
+                        onChange={(event) => setSelectedDate(event.target.value)}
+                        style={{ marginTop: 0 }}
+                    />
+                </div>
+
+                {/* Total Guru */}
+                <div>
+                    <div
+                        className="text-body-small"
+                        style={{ fontWeight: 600, marginBottom: "8px" }}
+                    >
+                        Total Guru Terdeteksi
+                    </div>
+                    <input
+                        readOnly
+                        className="input-field"
+                        value={isLoadingGuru ? "Memuat..." : guruList.length}
+                        style={{
+                            marginTop: 0,
+                            fontWeight: 700,
+                            color: "var(--brand-primary-500)",
+                            cursor: "default",
+                        }}
+                    />
+                </div>
+
+                <div style={{ display: "flex", alignItems: "flex-end" }}>
+                    <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={handleRandomize}
+                        disabled={isLoadingGuru || isCheckingLock || !canRandom}
+                        title={!canRandom && !isCheckingLock ? lockReason : undefined}
+                        style={{ whiteSpace: "nowrap", opacity: (isCheckingLock || !canRandom) ? 0.5 : 1, cursor: (isCheckingLock || !canRandom) ? "not-allowed" : "pointer" }}
+                    >
+                        {isCheckingLock ? "Memuat..." : "Random"}
+                    </button>
+                </div>
+            </div>
+
+            {/* Banner kunci random */}
+            {!canRandom && lockReason && (
+                <div style={{ marginBottom: "var(--space-3)", backgroundColor: "#FEF3C7", color: "#92400E", borderRadius: "var(--radius-medium)", padding: "12px 16px", border: "1px solid #FCD34D", fontSize: "14px" }}>
+                    <strong>Jadwal terkunci:</strong> {lockReason}
+                </div>
+            )}
+
+            {errorMsg ? (
+                <div
+                    style={{
+                        marginBottom: "var(--space-3)",
+                        backgroundColor: "#FEE2E2",
+                        color: "var(--error)",
+                        borderRadius: "var(--radius-medium)",
+                        padding: "12px 16px",
+                        border: "1px solid #FECACA",
+                    }}
+                >
+                    {errorMsg}
+                </div>
+            ) : null}
+
+            <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+                <div style={{ padding: "var(--space-2)", borderBottom: "1px solid #E0E0E0", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+                    <div>
+                        <h3 style={{ margin: 0 }}>Hasil Random Penilaian PKG</h3>
+                        <p className="text-body-small text-low-em" style={{ margin: "4px 0 0 0" }}>
+                            {randomizedDate
+                                ? `Tanggal penilaian: ${new Date(randomizedDate).toLocaleDateString("id-ID", { dateStyle: "full" })}`
+                                : "Klik tombol random untuk menampilkan hasil jadwal terbaru."}
+                        </p>
+                    </div>
+                    {lastRandomizedAt ? (
+                        <span className="text-body-small text-low-em">Diacak: {lastRandomizedAt}</span>
+                    ) : null}
+                </div>
+
+                <div className="table-responsive" style={{ backgroundColor: "#FFFFFF" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+                        <thead>
+                        <tr style={{ backgroundColor: "var(--background-default)", borderBottom: "2px solid #E0E0E0" }}>
+                                <th style={{ padding: "var(--space-2)", fontWeight: 600, color: "var(--text-low-emphasis)" }}>No</th>
+                                <th style={{ padding: "var(--space-2)", fontWeight: 600, color: "var(--text-low-emphasis)" }}>Nama Guru</th>
+                                <th style={{ padding: "var(--space-2)", fontWeight: 600, color: "var(--text-low-emphasis)" }}>Jadwal Penilaian</th>
+                                <th style={{ padding: "var(--space-2)", fontWeight: 600, color: "var(--text-low-emphasis)" }}>Evaluator 1</th>
+                                <th style={{ padding: "var(--space-2)", fontWeight: 600, color: "var(--text-low-emphasis)" }}>Evaluator 2</th>
+                                <th style={{ padding: "var(--space-2)", fontWeight: 600, color: "var(--text-low-emphasis)", textAlign: "center" }}>Edit</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {isLoadingGuru ? (
+                                <tr>
+                                    <td colSpan="5" style={{ padding: "var(--space-3)", textAlign: "center", color: "var(--text-low-emphasis)" }}>
+                                        Memuat daftar guru...
+                                    </td>
+                                </tr>
+                            ) : randomizedGuruList.length === 0 ? (
+                                <tr>
+                                    <td colSpan="5" style={{ padding: "var(--space-3)", textAlign: "center", color: "var(--text-low-emphasis)" }}>
+                                        Klik tombol random untuk membuat pembagian evaluator penilaian PKG.
+                                    </td>
+                                </tr>
+                            ) : (
+                                randomizedGuruList.map((guru) => (
+                                    <tr key={guru.nip_karyawan} style={{ borderBottom: "1px solid #E5E7EB" }}>
+                                        <td style={{ padding: "var(--space-2)", fontWeight: 700, color: "var(--brand-primary-500)" }}>
+                                            {guru.nomor_urut}
+                                        </td>
+                                        <td style={{ padding: "var(--space-2)", fontWeight: 600 }}>
+                                            {guru.nama_karyawan}
+                                        </td>
+                                        <td style={{ padding: "var(--space-2)" }}>
+                                            {editingGuruNip === guru.nip_karyawan ? (
+                                                isLoadingEditSlots ? (
+                                                    <span style={{ fontSize: "12px", color: "var(--text-low-emphasis)" }}>Memuat slot...</span>
+                                                ) : (
+                                                    <select
+                                                        value={editSelectedSlotKey}
+                                                        onChange={(e) => {
+                                                            setEditSelectedSlotKey(e.target.value);
+                                                            // Reset evaluator saat slot berubah agar tidak salah pilih
+                                                            setEditForm({ evaluator_1_nip: "", evaluator_2_nip: "" });
+                                                        }}
+                                                        style={{ marginTop: 0, minWidth: "220px", padding: "6px 10px", border: "1px solid #D1D5DB", borderRadius: "6px", fontSize: "13px", fontFamily: "inherit" }}
+                                                    >
+                                                        <option value="" disabled hidden>Pilih Slot Jadwal</option>
+                                                        {editSlots.map(s => (
+                                                            <option key={s.slot_key} value={s.slot_key}>{s.label}</option>
+                                                        ))}
+                                                    </select>
+                                                )
+                                            ) : (
+                                                <span style={{ display: "inline-block", padding: "3px 10px", borderRadius: "99px", backgroundColor: "#EFF6FF", color: "#1D4ED8", fontSize: "12px", fontWeight: 600 }}>
+                                                    {guru.jadwal_observasi || "-"}
+                                                </span>
+                                            )}
+                                        </td>
+                                        <td style={{ padding: "var(--space-2)" }}>
+                                            {editingGuruNip === guru.nip_karyawan ? (
+                                                guru.evaluator_1_locked ? (
+                                                    <span style={{ fontStyle: "italic", color: "var(--text-low-emphasis)", fontSize: "13px" }}>{guru.evaluator_1} <small>(terkunci)</small></span>
+                                                ) : (
+                                                <select
+                                                    value={editForm.evaluator_1_nip}
+                                                    onChange={(event) =>
+                                                        setEditForm((current) => ({
+                                                            ...current,
+                                                            evaluator_1_nip: event.target.value,
+                                                        }))
+                                                    }
+                                                    style={{ marginTop: 0, minWidth: "180px", padding: "6px 10px", border: "1px solid #D1D5DB", borderRadius: "6px", fontSize: "14px", fontFamily: "inherit", appearance: "none", backgroundColor: "#fff", backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%236B7280' d='M6 8L1 3h10z'/%3E%3C/svg%3E\")", backgroundRepeat: "no-repeat", backgroundPosition: "right 8px center", paddingRight: "28px", cursor: "pointer" }}
+                                                >
+                                                    <option value="" disabled hidden>Pilih Evaluator 1</option>
+                                                    {getAvailableEvaluators(editForm.evaluator_2_nip).map((item) => (
+                                                        <option key={item.nip_karyawan} value={item.nip_karyawan}>
+                                                            {item.nama_karyawan}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                                )
+                                            ) : (
+                                                guru.evaluator_1
+                                            )}
+                                        </td>
+                                        <td style={{ padding: "var(--space-2)" }}>
+                                            {editingGuruNip === guru.nip_karyawan ? (
+                                                guru.evaluator_2_locked ? (
+                                                    <span style={{ fontStyle: "italic", color: "var(--text-low-emphasis)", fontSize: "13px" }}>{guru.evaluator_2} <small>(terkunci)</small></span>
+                                                ) : (
+                                                <select
+                                                    value={editForm.evaluator_2_nip}
+                                                    onChange={(event) =>
+                                                        setEditForm((current) => ({
+                                                            ...current,
+                                                            evaluator_2_nip: event.target.value,
+                                                        }))
+                                                    }
+                                                    style={{ marginTop: 0, minWidth: "180px", padding: "6px 10px", border: "1px solid #D1D5DB", borderRadius: "6px", fontSize: "14px", fontFamily: "inherit", appearance: "none", backgroundColor: "#fff", backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%236B7280' d='M6 8L1 3h10z'/%3E%3C/svg%3E\")", backgroundRepeat: "no-repeat", backgroundPosition: "right 8px center", paddingRight: "28px", cursor: "pointer" }}
+                                                >
+                                                    <option value="">— Tidak Ada / Hapus Evaluator —</option>
+                                                    {getAvailableEvaluators(editForm.evaluator_1_nip).map((item) => (
+                                                        <option key={item.nip_karyawan} value={item.nip_karyawan}>
+                                                            {item.nama_karyawan}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                                )
+                                            ) : (
+                                                guru.evaluator_2
+                                            )}
+                                        </td>
+                                        <td style={{ padding: "var(--space-2)", textAlign: "center", whiteSpace: "nowrap" }}>
+                                            {editingGuruNip === guru.nip_karyawan ? (
+                                                <div style={{ display: "inline-flex", gap: "8px" }}>
+                                                    <button
+                                                        type="button"
+                                                        className="btn-primary"
+                                                        style={{ padding: "6px 12px", fontSize: "14px" }}
+                                                        onClick={() => handleSaveEdit(guru)}
+                                                    >
+                                                        Simpan
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        style={{
+                                                            padding: "6px 12px",
+                                                            fontSize: "14px",
+                                                            backgroundColor: "#FFFFFF",
+                                                            color: "var(--text-high-emphasis)",
+                                                            border: "1px solid #D1D5DB",
+                                                        }}
+                                                        onClick={handleRequestCancelEdit}
+                                                    >
+                                                        Batal
+                                                    </button>
+                                                </div>
+                                            ) : (guru.evaluator_1_locked && guru.evaluator_2_locked) ? (
+                                                <span
+                                                    title="Tidak dapat diedit — kedua evaluator sudah mengirimkan penilaian"
+                                                    style={{
+                                                        fontSize: "12px",
+                                                        color: "var(--text-low-emphasis)",
+                                                        fontStyle: "italic",
+                                                        padding: "6px 0",
+                                                        display: "inline-block",
+                                                    }}
+                                                >
+                                                    Terkunci
+                                                </span>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    style={{
+                                                        padding: "6px 12px",
+                                                        fontSize: "14px",
+                                                        backgroundColor: "#FFFFFF",
+                                                        color: "var(--brand-primary-500)",
+                                                        border: "1px solid #BFDBFE",
+                                                        borderRadius: "6px",
+                                                    }}
+                                                    onClick={() => handleStartEdit(guru)}
+                                                >
+                                                    Edit
+                                                </button>
+                                            )}
+                                        </td>
+                                    </tr>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            {randomizedGuruList.length > 0 && guruList.length < 3 ? (
+                <div
+                    style={{
+                        marginTop: "var(--space-3)",
+                        backgroundColor: "#FEF3C7",
+                        color: "#92400E",
+                        borderRadius: "var(--radius-medium)",
+                        padding: "12px 16px",
+                        border: "1px solid #FCD34D",
+                    }}
+                >
+                    Jumlah guru kurang dari 3, sehingga pembagian dua evaluator rekan sejawat belum bisa lengkap untuk semua guru.
+                </div>
+            ) : null}
+        </div>
+    );
+}
+
+export default PkgSchedule;

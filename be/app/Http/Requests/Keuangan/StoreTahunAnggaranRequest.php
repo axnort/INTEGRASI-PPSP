@@ -1,0 +1,35 @@
+<?php
+
+namespace App\Http\Requests\Keuangan;
+
+use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Foundation\Http\FormRequest;
+
+class StoreTahunAnggaranRequest extends FormRequest
+{
+    public function authorize()
+    {
+        return true;
+    }
+
+    public function rules()
+    {
+        return [
+            'DESKRIPSI_TAHUN_ANGGARAN' => 'required|string|unique:ref_tahun_anggaran,DESKRIPSI_TAHUN_ANGGARAN|max:100',
+            'IS_CURRENT' => 'required|boolean'
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'DESKRIPSI_TAHUN_ANGGARAN.required' => 'Deskripsi tahun anggaran wajib diisi.',
+            'DESKRIPSI_TAHUN_ANGGARAN.string'   => 'Deskripsi harus berupa teks.',
+            'DESKRIPSI_TAHUN_ANGGARAN.max'      => 'Deskripsi maksimal 100 karakter.',
+            'DESKRIPSI_TAHUN_ANGGARAN.unique'   => 'Deskripsi tahun anggaran sudah digunakan.',
+
+            'IS_CURRENT.required' => 'Status current wajib diisi.',
+            'IS_CURRENT.boolean'  => 'Status current harus berupa true/false.',
+        ];
+    }
+}

@@ -1,0 +1,675 @@
+import { useState, useEffect } from "react";
+import { useAuth } from "../../context/AuthContext.jsx";
+import { Navigate } from "react-router";
+import { exportPkgPdf } from "../../api/pkg-api.js";
+import DataTable from "../../components/ui/DataTable.jsx";
+import FormInput from "../../components/ui/FormInput.jsx";
+import FormSelect from "../../components/ui/FormSelect.jsx";
+import FormFileInput from "../../components/ui/FormFileInput.jsx";
+import Modal from "../../components/ui/Modal.jsx";
+import SearchInput from "../../components/ui/SearchInput.jsx";
+import Button from "../../components/ui/Button.jsx";
+import { useAlert } from "../../hooks/useAlert.js";
+
+const API_URL = import.meta.env.VITE_API_URL || import.meta.env.API_URL || "http://127.0.0.1:8000/api";
+
+function CreatePkg() {
+    const { user, loading } = useAuth();
+    const alert = useAlert();
+    const token = localStorage.getItem("token");
+    const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
+
+    // === LIST VIEW STATE ===
+    const [pkgList, setPkgList] = useState([]);
+    const [loadingList, setLoadingList] = useState(true);
+    const [listError, setListError] = useState("");
+    const [filter, setFilter] = useState("");
+
+    // Daftar guru
+    const [guruList, setGuruList] = useState([]);
+    const [loadingGuru, setLoadingGuru] = useState(true);
+    const [guruFilter, setGuruFilter] = useState("");
+    const [guruSource, setGuruSource] = useState("my-assignments");
+
+    // === FORM VIEW STATE ===
+    const [selectedGuru, setSelectedGuru] = useState(null);
+    const [kompetensiItems, setKompetensiItems] = useState([]);
+    const [formRows, setFormRows] = useState([]);
+    const [loadingItems, setLoadingItems] = useState(false);
+    const [catatanEvaluator, setCatatanEvaluator] = useState("");
+    const [repairMode, setRepairMode] = useState(false);
+    const [repairSourceId, setRepairSourceId] = useState(null);
+    const [repairAlasan, setRepairAlasan] = useState("");
+    const [exportingId, setExportingId] = useState(null);
+
+    const [errorMsg, setErrorMsg] = useState("");
+    const [successMsg, setSuccessMsg] = useState("");
+    const [isSubmitting, setIsSubmitting] = useState(false);
+
+    // Dynamic Role / Permission Check
+    const userMenuNames = Array.isArray(user?.menus) ? user.menus.map((item) => item.nama_menu) : [];
+    const isAdminOrOperator = userMenuNames.includes("pkg_schedule") || userMenuNames.includes("pkg_all_schedule_read");
+
+    useEffect(() => {
+        if (user) {
+            fetchPkgList();
+            fetchGuruList();
+        }
+    }, [user]);
+
+    const fetchPkgList = async (search = "") => {
+        setLoadingList(true);
+        setListError("");
+        try {
+            const url = new URL(`${API_URL}/pkg/my-history`);
+            if (search) url.searchParams.append("filter", search);
+            const response = await fetch(url, { headers });
+            const data = await response.json();
+            if (!response.ok || !data.status) throw new Error(data.message || "Gagal memuat daftar PKG.");
+            setPkgList(Array.isArray(data.data) ? data.data : []);
+        } catch (error) {
+            setListError(error.message);
+        } finally {
+            setLoadingList(false);
+        }
+    };
+
+    const fetchGuruList = async (search = "") => {
+        setLoadingGuru(true);
+        setErrorMsg("");
+        try {
+            if (!isAdminOrOperator) {
+                // Evaluator biasa: ambil penugasan saya
+                const url = new URL(`${API_URL}/pkg/my-assignments`);
+                if (search) url.searchParams.append("filter", search);
+                const response = await fetch(url, { headers });
+                const data = await response.json();
+                if (!response.ok || !data.status) throw new Error(data.message || "Gagal memuat daftar penugasan PKG.");
+                setGuruList(Array.isArray(data.data) ? data.data : []);
+                setGuruSource("my-assignments");
+            } else {
+                // Admin/Operator: ambil seluruh guru
+                const url = new URL(`${API_URL}/pkg/teachers`);
+                if (search) url.searchParams.append("filter", search);
+                const response = await fetch(url, { headers });
+                const data = await response.json();
+                if (!response.ok || !data.status) throw new Error(data.message || "Gagal memuat daftar guru.");
+                setGuruList(Array.isArray(data.data) ? data.data : []);
+                setGuruSource("api");
+            }
+        } catch (error) {
+            setGuruList([]);
+            setErrorMsg(error.message || "Gagal memuat daftar guru.");
+        } finally {
+            setLoadingGuru(false);
+        }
+    };
+
+    const selectGuru = (guru) => {
+        setSelectedGuru({ nip_karyawan: String(guru.nip_karyawan), nama_karyawan: guru.nama_karyawan });
+        setErrorMsg("");
+        setSuccessMsg("");
+        setRepairMode(false);
+        setRepairSourceId(null);
+        setRepairAlasan("");
+        fetchKompetensi();
+    };
+
+    const fetchKompetensi = async () => {
+        setLoadingItems(true);
+        setErrorMsg("");
+        try {
+            const response = await fetch(`${API_URL}/pkg/items`, { headers });
+            const data = await response.json();
+
+            if (!response.ok || !data.status) {
+                throw new Error(data.message || "Gagal memuat item kompetensi PKG.");
+            }
+
+            const rawList = Array.isArray(data.data) ? data.data : [];
+
+            if (rawList.length === 0) {
+                throw new Error("Belum ada item kompetensi PKG. Hubungi operator untuk menambahkan data master PKG.");
+            }
+
+            setKompetensiItems(rawList);
+            setFormRows(rawList.map(item => ({
+                id_mst_pkg: item.id_mst_pkg,
+                nama_kompetensi_pkg: item.nama_kompetensi_pkg,
+                jenis_kompetensi_pkg: item.jenis_kompetensi_pkg,
+                bobot_kompetensi_pkg: item.bobot_kompetensi_pkg,
+                nilai_kompetensi_pkg: "",
+            })));
+            setCatatanEvaluator("");
+        } catch (error) {
+            setErrorMsg(error.message);
+        } finally {
+            setLoadingItems(false);
+        }
+    };
+
+    const handleRowChange = (index, field, value) => {
+        setFormRows(prev => {
+            const updated = [...prev];
+            updated[index] = { ...updated[index], [field]: value };
+            return updated;
+        });
+    };
+
+    const skalaOptions = [
+        { label: "BS", value: 100, title: "Baik Sekali" },
+        { label: "B",  value: 75,  title: "Baik" },
+        { label: "C",  value: 50,  title: "Cukup" },
+        { label: "K",  value: 25,  title: "Kurang" },
+    ];
+
+    const handleSubmit = async (isDraft = false) => {
+        setErrorMsg("");
+        setSuccessMsg("");
+        const filledRows = formRows.filter(r => r.nilai_kompetensi_pkg !== "");
+        if (filledRows.length === 0) {
+            setErrorMsg("Harap isi nilai minimal pada satu item kompetensi.");
+            alert.error("Harap isi nilai minimal pada satu item kompetensi.");
+            return;
+        }
+        const invalidRows = filledRows.filter(r => {
+            const val = Number(r.nilai_kompetensi_pkg);
+            return isNaN(val) || val < 0 || val > 100;
+        });
+        if (invalidRows.length > 0) {
+            setErrorMsg("Nilai harus berupa angka antara 0 sampai 100.");
+            alert.error("Nilai harus berupa angka antara 0 sampai 100.");
+            return;
+        }
+
+        const confirmSubmit = await alert.confirm({
+            title: isDraft ? "Simpan Draft" : "Submit Penilaian",
+            message: isDraft ? "Apakah Anda yakin ingin menyimpan draft penilaian ini?" : "Apakah Anda yakin ingin mengirim penilaian ini ke pusat validasi?",
+            confirmText: isDraft ? "Ya, Simpan" : "Ya, Kirim",
+        });
+        if (!confirmSubmit) return;
+
+        setIsSubmitting(true);
+        const detail = filledRows.map(r => ({
+            id_mst_pkg: r.id_mst_pkg,
+            nilai_kompetensi_pkg: Number(r.nilai_kompetensi_pkg),
+        }));
+
+        try {
+            let response;
+            if (repairMode && repairSourceId) {
+                // PUT /api/pkg/repair/{id_tr_pkg}
+                response = await fetch(`${API_URL}/pkg/repair/${repairSourceId}`, {
+                    method: "PUT",
+                    headers: { ...headers, "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        catatan_evaluator: catatanEvaluator.trim() || null,
+                        detail,
+                    }),
+                });
+            } else {
+                // POST /api/pkg/create
+                const payload = {
+                    nip_karyawan: String(selectedGuru.nip_karyawan),
+                    catatan_evaluator: catatanEvaluator.trim() || null,
+                    detail,
+                };
+                response = await fetch(`${API_URL}/pkg/create`, {
+                    method: "POST",
+                    headers: { ...headers, "Content-Type": "application/json" },
+                    body: JSON.stringify(payload),
+                });
+            }
+
+            const data = await response.json();
+            if (!response.ok || !data.status) {
+                if (response.status === 422 && data.errors) {
+                    const firstError = Object.values(data.errors)[0];
+                    throw new Error(Array.isArray(firstError) ? firstError[0] : firstError);
+                }
+                throw new Error(data.message || "Gagal menyimpan penilaian PKG.");
+            }
+            
+            await alert.success(isDraft ? "Draft PKG berhasil disimpan!" : "Penilaian PKG berhasil di-submit!");
+            setSelectedGuru(null);
+            setRepairMode(false);
+            setRepairSourceId(null);
+            setRepairAlasan("");
+            fetchPkgList();
+            fetchGuruList();
+        } catch (error) {
+            setErrorMsg(error.message || "Terjadi kesalahan sistem.");
+            alert.error(error.message || "Terjadi kesalahan sistem.");
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
+    const backToList = () => {
+        setSelectedGuru(null);
+        setErrorMsg("");
+        setSuccessMsg("");
+        setRepairMode(false);
+        setRepairSourceId(null);
+        setRepairAlasan("");
+    };
+
+    const handleRepair = async (pkgItem) => {
+        setErrorMsg("");
+        setSuccessMsg("");
+        setRepairMode(true);
+        setRepairSourceId(pkgItem.id_tr_pkg);
+        setRepairAlasan(pkgItem.alasan_penolakan ?? "");
+        setSelectedGuru({ nip_karyawan: String(pkgItem.nip_karyawan), nama_karyawan: pkgItem.nama_karyawan ?? pkgItem.nip_karyawan });
+        setLoadingItems(true);
+
+        try {
+            const token = localStorage.getItem("token");
+            const resItems = await fetch(`${API_URL}/pkg/items`, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } });
+            const dataItems = await resItems.json();
+            const rawList = Array.isArray(dataItems.data) ? dataItems.data : [];
+
+            const resDetail = await fetch(`${API_URL}/pkg/${pkgItem.id_tr_pkg}`, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } });
+            const dataDetail = await resDetail.json();
+            const existingDetail = Array.isArray(dataDetail.data?.detail) ? dataDetail.data.detail : [];
+
+            const prefilledRows = rawList.map(item => {
+                const found = existingDetail.find(d => d.id_mst_pkg === item.id_mst_pkg);
+                return {
+                    id_mst_pkg: item.id_mst_pkg,
+                    nama_kompetensi_pkg: item.nama_kompetensi_pkg,
+                    jenis_kompetensi_pkg: item.jenis_kompetensi_pkg,
+                    bobot_kompetensi_pkg: item.bobot_kompetensi_pkg,
+                    nilai_kompetensi_pkg: found ? String(found.nilai_kompetensi_pkg) : "",
+                };
+            });
+
+            setKompetensiItems(rawList);
+            setFormRows(prefilledRows);
+            setCatatanEvaluator(dataDetail.data?.catatan_evaluator ?? "");
+            if (!pkgItem.alasan_penolakan && dataDetail.data?.alasan_penolakan) {
+                setRepairAlasan(dataDetail.data.alasan_penolakan);
+            }
+        } catch (err) {
+            setErrorMsg(err.message || "Gagal memuat data PKG yang ditolak.");
+            alert.error(err.message || "Gagal memuat data PKG yang ditolak.");
+            setRepairMode(false);
+            setRepairSourceId(null);
+            setRepairAlasan("");
+            setSelectedGuru(null);
+        } finally {
+            setLoadingItems(false);
+        }
+    };
+
+    const handleRetract = async (id_tr_pkg) => {
+        const confirmRetract = await alert.confirm({
+            title: "Tarik Kembali Penilaian",
+            message: "Apakah Anda yakin ingin menarik kembali penilaian ini ke status Menunggu?",
+            confirmText: "Ya, Tarik",
+        });
+        if (!confirmRetract) return;
+        
+        try {
+            const response = await fetch(`${API_URL}/pkg/retract/${id_tr_pkg}`, {
+                method: "PUT",
+                headers,
+            });
+            const data = await response.json();
+            if (!response.ok || !data.status) {
+                throw new Error(data.message || "Gagal menarik kembali penilaian.");
+            }
+            await alert.success(data.message || "Penilaian berhasil ditarik kembali.");
+            fetchPkgList();
+            fetchGuruList();
+        } catch (error) {
+            alert.error(error.message);
+        }
+    };
+
+    const handleExportPdf = async (id_tr_pkg) => {
+        setExportingId(id_tr_pkg);
+        try {
+            const blob = await exportPkgPdf(id_tr_pkg);
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `PKG_${id_tr_pkg}.pdf`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            window.URL.revokeObjectURL(url);
+        } catch (err) {
+            alert.error(err.message || "Gagal mengunduh PDF.");
+        } finally {
+            setExportingId(null);
+        }
+    };
+
+    const getStatusStyle = (status) => {
+        switch (status) {
+            case "validated": return { bg: "#D1FAE5", color: "#059669", label: "Tervalidasi" };
+            case "Ditandatangani": return { bg: "#D1FAE5", color: "#059669", label: "Ditandatangani" };
+            case "Diajukan": return { bg: "#EFF6FF", color: "#1E40AF", label: "Diajukan" };
+            case "Ditolak":  return { bg: "#FEE2E2", color: "#DC2626", label: "Ditolak" };
+            case "Menunggu": return { bg: "#FEF3C7", color: "#D97706", label: "Menunggu Penilaian" };
+            default: return { bg: "#E0E7FF", color: "#4338CA", label: "Draft" };
+        }
+    };
+
+    if (loading) return <div className="p-4 text-center">Memuat...</div>;
+    if (!user) return <Navigate to="/login" replace />;
+
+    // Column configurations for assignments vs general teacher list
+    const assignmentColumns = [
+        {
+            key: "nama_karyawan",
+            label: "Nama Guru",
+            render: (val, row) => (
+                <div>
+                    <div className="fw-bold">{row.nama_karyawan || "-"}</div>
+                    <div className="text-muted small">{row.nip_karyawan}</div>
+                </div>
+            )
+        },
+        {
+            key: "tgl_tr_pkg",
+            label: "Tanggal Penilaian",
+            render: (val) => val ? new Date(val).toLocaleDateString("id-ID") : "-"
+        },
+        {
+            key: "status_tr_pkg",
+            label: "Status",
+            render: (val) => {
+                const statusUI = getStatusStyle(val);
+                return (
+                    <span className="badge" style={{ backgroundColor: statusUI.bg, color: statusUI.color, padding: "5px 10px", borderRadius: "999px" }}>
+                        {statusUI.label}
+                    </span>
+                );
+            }
+        },
+        {
+            key: "actions",
+            label: "Aksi",
+            align: "center",
+            render: (val, row) => (
+                <div className="d-flex gap-2 justify-content-center">
+                    {row.status_tr_pkg === "Menunggu" && (
+                        <Button size="sm" variant="primary" onClick={() => selectGuru(row)}>
+                            Nilai
+                        </Button>
+                    )}
+                    {row.status_tr_pkg === "Ditolak" && (
+                        <Button size="sm" variant="danger" onClick={() => handleRepair(row)}>
+                            Perbaiki
+                        </Button>
+                    )}
+                </div>
+            )
+        }
+    ];
+
+    const teacherColumns = [
+        {
+            key: "nama_karyawan",
+            label: "Nama Guru",
+            render: (val, row) => (
+                <div>
+                    <div className="fw-bold">{row.nama_karyawan || "-"}</div>
+                    <div className="text-muted small">{row.nip_karyawan}</div>
+                </div>
+            )
+        },
+        {
+            key: "nip_karyawan",
+            label: "NIP",
+            align: "center"
+        },
+        {
+            key: "actions",
+            label: "Aksi",
+            align: "center",
+            render: (val, row) => (
+                <Button size="sm" variant="primary" onClick={() => selectGuru(row)}>
+                    Nilai
+                </Button>
+            )
+        }
+    ];
+
+    const columnsGuru = guruSource === "my-assignments" ? assignmentColumns : teacherColumns;
+
+    const historyColumns = [
+        {
+            key: "id_tr_pkg",
+            label: "ID",
+            render: (val) => `#${val}`
+        },
+        {
+            key: "nama_karyawan",
+            label: "Guru Dinilai",
+            render: (val, row) => (
+                <div>
+                    <div className="fw-bold">{row.nama_karyawan || "-"}</div>
+                    <div className="text-muted small">{row.nip_karyawan}</div>
+                </div>
+            )
+        },
+        {
+            key: "tgl_tr_pkg",
+            label: "Tanggal",
+            render: (val) => val ? new Date(val).toLocaleDateString("id-ID") : "-"
+        },
+        {
+            key: "nilai_akhir_pkg",
+            label: "Nilai Akhir",
+            render: (val) => val != null ? (
+                <span className="badge bg-info text-dark" style={{ fontSize: "12px", padding: "4px 8px" }}>
+                    {Number(val).toFixed(1)}
+                </span>
+            ) : "-"
+        },
+        {
+            key: "status_tr_pkg",
+            label: "Status",
+            render: (val) => {
+                const statusUI = getStatusStyle(val);
+                return (
+                    <span className="badge" style={{ backgroundColor: statusUI.bg, color: statusUI.color, padding: "5px 10px", borderRadius: "999px" }}>
+                        {statusUI.label}
+                    </span>
+                );
+            }
+        },
+        {
+            key: "actions",
+            label: "Aksi",
+            align: "center",
+            render: (val, row) => (
+                <div className="d-flex gap-2 justify-content-center">
+                    {row.status_tr_pkg === "Diajukan" && (
+                        <Button size="sm" variant="danger" onClick={() => handleRetract(row.id_tr_pkg)}>
+                            Tarik
+                        </Button>
+                    )}
+                    {["Diajukan", "validated", "Ditandatangani"].includes(row.status_tr_pkg) && (
+                        <Button
+                            size="sm"
+                            variant="primary"
+                            onClick={() => handleExportPdf(row.id_tr_pkg)}
+                            disabled={exportingId === row.id_tr_pkg}
+                        >
+                            {exportingId === row.id_tr_pkg ? "Mengunduh..." : "Cetak PDF"}
+                        </Button>
+                    )}
+                </div>
+            )
+        }
+    ];
+
+    if (selectedGuru) {
+        return (
+            <div style={{ padding: 0, maxWidth: "100%", margin: "0 auto" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "var(--space-4)", flexWrap: "wrap", gap: "var(--space-3)" }}>
+                    <div>
+                        <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "8px" }}>
+                            <button onClick={backToList} style={{ background: "none", border: "none", cursor: "pointer", fontSize: "18px", color: "var(--text-low-emphasis)", padding: 0 }} title="Kembali">←</button>
+                            <h2 style={{ margin: 0, fontSize: "22px", color: "var(--brand-primary-900)", display: "flex", alignItems: "center", gap: "10px" }}>
+                                <svg className="w-6 h-6 text-brand-primary-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
+                                </svg>
+                                {repairMode ? "Perbaiki Penilaian Kinerja Guru" : "Buat Penilaian Kinerja Guru"}
+                            </h2>
+                        </div>
+                        <p className="text-body-regular text-low-em" style={{ margin: 0, paddingLeft: "32px" }}>
+                            Menilai: <strong style={{ color: "var(--grey-900)" }}>{selectedGuru.nama_karyawan}</strong> ({selectedGuru.nip_karyawan}) — Pilih skala nilai (BS/B/C/K) dan isi deskripsi secara mendetail.
+                        </p>
+                        {repairMode && (
+                            <div style={{ marginTop: "12px", marginLeft: "32px", padding: "10px 16px", backgroundColor: "#FEF3C7", borderLeft: "4px solid #F59E0B", borderRadius: "0 8px 8px 0", fontSize: "13px", color: "#92400E" }}>
+                                <strong>Mode Perbaikan</strong> &mdash; Data diisi otomatis dari penilaian yang ditolak.
+                                {repairAlasan && (
+                                    <div style={{ marginTop: "8px", paddingTop: "8px", borderTop: "1px solid #FCD34D" }}>
+                                        <strong>Alasan Penolakan:</strong> {repairAlasan}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                </div>
+
+                <div className="card shadow-sm border-0" style={{ padding: 0, overflow: "hidden", borderRadius: "8px" }}>
+                    {loadingItems ? (
+                        <div style={{ padding: "48px", textAlign: "center", color: "var(--text-low-emphasis)" }}>Memuat item kompetensi PKG...</div>
+                    ) : kompetensiItems.length === 0 ? (
+                        <div style={{ padding: "48px", textAlign: "center", color: "var(--text-low-emphasis)" }}>
+                            <p style={{ fontSize: "16px", marginBottom: "8px" }}>Belum ada item kompetensi PKG yang aktif.</p>
+                            <p className="text-body-small">Hubungi operator untuk menambahkan item kompetensi.</p>
+                        </div>
+                    ) : (
+                        <>
+                            <div style={{ overflowX: "auto" }}>
+                                <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+                                    <thead>
+                                        <tr style={{ backgroundColor: "#F8FAFC", borderBottom: "2px solid #E2E8F0" }}>
+                                            <th style={{ padding: "14px 20px", fontSize: "11px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.5px", color: "#64748B", minWidth: "180px" }}>Kompetensi</th>
+                                            <th style={{ padding: "14px 20px", fontSize: "11px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.5px", color: "#64748B", minWidth: "220px", textAlign: "center" }}>Skala Nilai</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {formRows.map((row, index) => (
+                                            <tr key={row.id_mst_pkg} style={{ borderBottom: "1px solid #F1F5F9" }}>
+                                                <td style={{ padding: "16px 20px", verticalAlign: "top" }}>
+                                                    <div style={{ fontWeight: 600, color: "var(--grey-900)", fontSize: "14px", marginBottom: "2px" }}>{row.nama_kompetensi_pkg}</div>
+                                                    {row.jenis_kompetensi_pkg && <span style={{ fontSize: "11px", color: "#94A3B8", fontWeight: 500 }}>{row.jenis_kompetensi_pkg}</span>}
+                                                </td>
+                                                <td style={{ padding: "16px 20px", verticalAlign: "middle", textAlign: "center" }}>
+                                                    <div style={{ display: "flex", gap: "12px", justifyContent: "center", alignItems: "center" }}>
+                                                        {skalaOptions.map(opt => (
+                                                            <label key={opt.value} title={`${opt.title} (${opt.value})`} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "4px", cursor: "pointer", padding: "4px" }}>
+                                                                <input
+                                                                    type="radio"
+                                                                    name={`skala_${row.id_mst_pkg}`}
+                                                                    value={opt.value}
+                                                                    checked={Number(row.nilai_kompetensi_pkg) === opt.value}
+                                                                    onChange={() => handleRowChange(index, "nilai_kompetensi_pkg", String(opt.value))}
+                                                                    style={{ width: "16px", height: "16px", cursor: "pointer", accentColor: "var(--brand-primary-500)" }}
+                                                                />
+                                                                <span style={{ fontSize: "11px", fontWeight: 700, color: Number(row.nilai_kompetensi_pkg) === opt.value ? "var(--brand-primary-500)" : "#94A3B8" }}>
+                                                                    {opt.label}
+                                                                </span>
+                                                                <span style={{ fontSize: "10px", color: "#CBD5E1" }}>{opt.value}</span>
+                                                            </label>
+                                                        ))}
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div style={{ padding: "20px 24px", borderTop: "1px solid #E2E8F0", backgroundColor: "#FAFBFC" }}>
+                                <label style={{ display: "block", fontWeight: 600, fontSize: "13px", color: "#374151", marginBottom: "8px" }}>
+                                    Catatan Evaluator
+                                    <span style={{ fontWeight: 400, color: "#94A3B8", marginLeft: "6px" }}>(opsional)</span>
+                                </label>
+                                <textarea
+                                    value={catatanEvaluator}
+                                    onChange={(e) => setCatatanEvaluator(e.target.value)}
+                                    maxLength={255}
+                                    placeholder="Tulis catatan, rekomendasi, atau tindak lanjut secara umum untuk guru ini..."
+                                    rows={3}
+                                    style={{ width: "100%", padding: "10px 12px", border: "1px solid #E2E8F0", borderRadius: "8px", fontSize: "13px", resize: "vertical", fontFamily: "inherit", outline: "none", backgroundColor: "#FFFFFF", boxSizing: "border-box" }}
+                                    onFocus={(e) => e.target.style.borderColor = "var(--brand-primary-500)"}
+                                    onBlur={(e) => e.target.style.borderColor = "#E2E8F0"}
+                                />
+                                <div style={{ textAlign: "right", fontSize: "11px", color: catatanEvaluator.length >= 255 ? "var(--error)" : "#94A3B8", marginTop: "4px" }}>
+                                    {catatanEvaluator.length} / 255 karakter
+                                </div>
+                            </div>
+                            <div className="card-footer d-flex align-items-center justify-content-between p-3 bg-light border-top">
+                                <p className="text-body-small text-danger mb-0">* Pastikan untuk memeriksa ulang data sebelum Final Submit</p>
+                                <div style={{ display: "flex", gap: "12px" }}>
+                                    <Button variant="outline" onClick={() => handleSubmit(true)} disabled={isSubmitting}>
+                                        Simpan Draft
+                                    </Button>
+                                    <Button variant="primary" onClick={() => handleSubmit(false)} disabled={isSubmitting}>
+                                        Submit ke Pusat Validasi
+                                    </Button>
+                                </div>
+                            </div>
+                        </>
+                    )}
+                </div>
+            </div>
+        );
+    }
+
+    return (
+        <div style={{ padding: "0" }}>
+            {/* Guru Selection Section */}
+            <div className="mb-4">
+                <DataTable
+                    title="Pilih Guru yang Akan Dinilai"
+                    columns={columnsGuru}
+                    data={guruList}
+                    loading={loadingGuru}
+                    emptyText={
+                        guruSource === "my-assignments"
+                            ? "Semua guru yang ditugaskan kepada Anda sudah dievaluasi, atau Anda tidak mendapat jadwal hari ini."
+                            : "Tidak ada data guru ditemukan."
+                    }
+                    searchActions={
+                        <SearchInput
+                            value={guruFilter}
+                            onChange={setGuruFilter}
+                            onSearch={fetchGuruList}
+                            placeholder="Cari nama/NIP guru..."
+                        />
+                    }
+                />
+            </div>
+
+            {/* Riwayat PKG Section */}
+            <div>
+                <DataTable
+                    title="Riwayat Penilaian PKG"
+                    columns={historyColumns}
+                    data={pkgList}
+                    loading={loadingList}
+                    emptyText="Belum ada riwayat penilaian PKG."
+                    searchActions={
+                        <SearchInput
+                            value={filter}
+                            onChange={setFilter}
+                            onSearch={fetchPkgList}
+                            placeholder="Cari berdasarkan NIP..."
+                        />
+                    }
+                />
+            </div>
+        </div>
+    );
+}
+
+export default CreatePkg;

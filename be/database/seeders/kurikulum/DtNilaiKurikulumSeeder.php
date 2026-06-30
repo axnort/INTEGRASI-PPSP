@@ -1,0 +1,154 @@
+<?php
+
+namespace Database\Seeders\kurikulum;
+
+use Illuminate\Database\Seeder;
+use App\Models\Kurikulum\DtNilai;
+
+class DtNilaiKurikulumSeeder extends Seeder
+{
+    /**
+     * Run the database seeds.
+     */
+    public function run(): void
+    {
+        // Data nilai disederhanakan: 3 siswa (ID 1, 37, 73) dan 3 mapel (MP001, MP002, MP003)
+        $tsvData = <<<'TSV'
+1	1	MP001	TP1	58.4
+2	1	MP001	TP2	66.0
+3	1	MP001	TP3	74.2
+4	1	MP001	TP4	75.9
+5	1	MP001	TP5	80.7
+6	1	MP001	TP6	68.3
+7	1	MP001	TP7	57.6
+8	1	MP001	TP8	66.9
+9	1	MP001	TP9	80.3
+10	1	MP001	TP10	74.1
+11	1	MP001	Non_Tes	71.04
+12	1	MP001	Tes	69.44
+13	1	MP001	NA_SAS	70.08
+14	1	MP002	TP1	54.7
+15	1	MP002	TP2	70.1
+16	1	MP002	TP3	81.6
+17	1	MP002	TP4	87.4
+18	1	MP002	TP5	74.9
+19	1	MP002	TP6	72.8
+20	1	MP002	TP7	60.5
+21	1	MP002	TP8	63.6
+22	1	MP002	TP9	70.8
+23	1	MP002	TP10	74.4
+24	1	MP002	Non_Tes	73.74
+25	1	MP002	Tes	68.42
+26	1	MP002	NA_SAS	70.55
+27	1	MP003	TP1	75.0
+28	1	MP003	TP2	66.5
+29	1	MP003	TP3	61.2
+30	1	MP003	TP4	64.2
+31	1	MP003	TP5	61.1
+32	1	MP003	TP6	75.5
+33	1	MP003	TP7	51.9
+34	1	MP003	TP8	67.7
+35	1	MP003	TP9	74.0
+36	1	MP003	TP10	82.6
+37	1	MP003	Non_Tes	65.6
+38	1	MP003	Tes	70.34
+39	1	MP003	NA_SAS	68.44
+40	37	MP001	TP1	79.7
+41	37	MP001	TP2	72.0
+42	37	MP001	TP3	68.3
+43	37	MP001	TP4	67.1
+44	37	MP001	TP5	83.2
+45	37	MP001	TP6	72.2
+46	37	MP001	TP7	77.0
+47	37	MP001	TP8	71.9
+48	37	MP001	TP9	78.3
+49	37	MP001	TP10	72.4
+50	37	MP001	Non_Tes	74.06
+51	37	MP001	Tes	74.36
+52	37	MP001	NA_SAS	74.24
+53	37	MP002	TP1	79.5
+54	37	MP002	TP2	71.9
+55	37	MP002	TP3	80.0
+56	37	MP002	TP4	78.7
+57	37	MP002	TP5	72.4
+58	37	MP002	TP6	66.5
+59	37	MP002	TP7	65.8
+60	37	MP002	TP8	67.4
+61	37	MP002	TP9	65.5
+62	37	MP002	TP10	80.3
+63	37	MP002	Non_Tes	76.5
+64	37	MP002	Tes	69.1
+65	37	MP002	NA_SAS	72.06
+66	37	MP003	TP1	73.0
+67	37	MP003	TP2	85.9
+68	37	MP003	TP3	91.6
+69	37	MP003	TP4	73.5
+70	37	MP003	TP5	61.0
+71	37	MP003	TP6	70.3
+72	37	MP003	TP7	72.7
+73	37	MP003	TP8	61.4
+74	37	MP003	TP9	71.3
+75	37	MP003	TP10	75.6
+76	37	MP003	Non_Tes	77.0
+77	37	MP003	Tes	70.26
+78	37	MP003	NA_SAS	72.96
+79	73	MP001	TP1	69.5
+80	73	MP001	TP2	73.9
+81	73	MP001	TP3	88.6
+82	73	MP001	TP4	69.5
+83	73	MP001	TP5	79.5
+84	73	MP001	TP6	80.7
+85	73	MP001	TP7	72.2
+86	73	MP001	TP8	90.9
+87	73	MP001	TP9	92.1
+88	73	MP001	TP10	64.4
+89	73	MP001	Non_Tes	76.2
+90	73	MP001	Tes	80.06
+91	73	MP001	NA_SAS	78.52
+92	73	MP002	TP1	68.6
+93	73	MP002	TP2	86.6
+94	73	MP002	TP3	69.7
+95	73	MP002	TP4	77.0
+96	73	MP002	TP5	81.2
+97	73	MP002	TP6	85.7
+98	73	MP002	TP7	78.4
+99	73	MP002	TP8	80.9
+100	73	MP002	TP9	73.9
+101	73	MP002	TP10	90.5
+102	73	MP002	Non_Tes	76.62
+103	73	MP002	Tes	81.88
+104	73	MP002	NA_SAS	79.78
+105	73	MP003	TP1	76.2
+106	73	MP003	TP2	82.9
+107	73	MP003	TP3	76.1
+108	73	MP003	TP4	81.0
+109	73	MP003	TP5	78.8
+110	73	MP003	TP6	78.9
+111	73	MP003	TP7	72.0
+112	73	MP003	TP8	86.5
+113	73	MP003	TP9	91.5
+114	73	MP003	TP10	82.1
+115	73	MP003	Non_Tes	79.0
+116	73	MP003	Tes	82.2
+117	73	MP003	NA_SAS	80.92
+TSV;
+
+        $lines = explode("\n", trim($tsvData));
+
+        foreach ($lines as $line) {
+            $cols = explode("\t", trim($line, "\r\n"));
+
+            if (count($cols) < 5) continue; // Pastikan data minimal memiliki 5 kolom
+
+            DtNilai::firstOrCreate(
+                ['ID_DT_NILAI' => $cols[0]], 
+                [
+                    'ID_SISWA_KELAS' => $cols[1] !== '' ? $cols[1] : null,
+                    'KODE_MAPEL'     => $cols[2] !== '' ? $cols[2] : null,
+                    'JENIS_NILAI'    => $cols[3] !== '' ? $cols[3] : null,
+                    'NILAI_KOMPONEN' => $cols[4] !== '' ? $cols[4] : null,
+                ]
+            );
+        }
+    }
+}
